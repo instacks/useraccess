@@ -839,16 +839,51 @@ class SCIM
 
     private function applyUserAddReplace(User $user, string $op, string $path, mixed $value): void
     {
-        if ($path === '') {
-            if (!is_array($value)) {
-                $this->throwError(400, 'A PATCH add/replace without a path requires an object value.');
-            }
-            foreach ($value as $attributePath => $attributeValue) {
-                $this->setUserAttribute($user, $op, (string) $attributePath, $attributeValue);
-            }
+        if ($path !== '') {
+            $this->setUserAttribute($user, $op, $path, $value);
             return;
         }
-        $this->setUserAttribute($user, $op, $path, $value);
+        foreach ($this->attributesWithoutPath($value) as $attributePath => $attributeValue) {
+            $this->setUserAttribute($user, $op, $attributePath, $attributeValue);
+        }
+    }
+
+    // The value of an add or replace without a path: an object of attributes.
+    // Clients often send the whole resource back, so what only the server sets,
+    // or what is not stored at all, is left out rather than refused.
+    /** @return array<string, mixed> */
+    private function attributesWithoutPath(mixed $value): array
+    {
+        if (!is_array($value) || ($value !== [] && array_is_list($value))) {
+            $this->throwError(400, 'A PATCH add/replace without a path requires an object value.');
+        }
+        return array_filter($value, fn(string $name): bool => !in_array(strtolower($name), ['schemas', 'id', 'externalid', 'meta'], true), ARRAY_FILTER_USE_KEY);
+    }
+
+    // A PATCH path in lower case, as attribute names are case-insensitive, and
+    // without the URN of the core schema, which a client may put in front.
+    private static function normalizePath(string $path, string $schema): string
+    {
+        $path = strtolower($path);
+        $prefix = strtolower($schema) . ':';
+        return str_starts_with($path, $prefix) ? substr($path, strlen($prefix)) : $path;
+    }
+
+    // The attribute of a user a PATCH path means, or null. The one e-mail
+    // address is reported as a list with a single entry, so the paths that
+    // select this entry mean the address, too.
+    private static function userAttribute(string $path): ?string
+    {
+        $path = self::normalizePath($path, User::SCHEMA);
+        if (preg_match('/^emails(\[\s*(type\s+eq\s+"work"|primary\s+eq\s+true)\s*\])?(\.value)?$/D', $path) || $path === 'email') {
+            return 'email';
+        }
+        return match ($path) {
+            'username', 'displayname', 'name', 'active', 'password' => $path,
+            'name.familyname', 'familyname' => 'familyname',
+            'name.givenname', 'givenname' => 'givenname',
+            default => null,
+        };
     }
 
     private function applyUserRemove(User $user, string $path): void
@@ -862,27 +897,28 @@ class SCIM
             $user->removeCustomAttribute($customName);
             return;
         }
-        switch ($path) {
-            case 'displayName':
+        switch (self::userAttribute($path)) {
+            case 'displayname':
                 $user->setDisplayName('');
                 break;
-            case 'name.familyName':
-            case 'familyName':
+            case 'name':
+                $user->setFamilyName('');
+                $user->setGivenName('');
+                break;
+            case 'familyname':
                 $user->setFamilyName('');
                 break;
-            case 'name.givenName':
-            case 'givenName':
+            case 'givenname':
                 $user->setGivenName('');
                 break;
             case 'email':
-            case 'emails':
                 $user->setEmail('');
                 break;
             case 'active':
                 $user->setActive(false);
                 break;
             default:
-                $this->throwError(400, "The attribute '" . htmlentities((string) $path, ENT_QUOTES) . "' cannot be removed via PATCH.");
+                $this->throwError(400, "The attribute '" . htmlentities($path, ENT_QUOTES) . "' cannot be removed via PATCH.");
         }
     }
 
@@ -908,19 +944,26 @@ class SCIM
             $user->setCustomAttribute($customName, $value);
             return;
         }
-        switch ($path) {
-            case 'userName':
+        switch (self::userAttribute($path)) {
+            case 'username':
                 $user->setUserName(Sanitizer::requireString($value));
                 break;
-            case 'displayName':
+            case 'displayname':
                 $user->setDisplayName(Sanitizer::requireString($value));
                 break;
-            case 'name.familyName':
-            case 'familyName':
+            case 'name':
+                foreach ($this->parseName($value) as $part => $partValue) {
+                    if ($part === 'familyName') {
+                        $user->setFamilyName($partValue);
+                    } elseif ($part === 'givenName') {
+                        $user->setGivenName($partValue);
+                    }
+                }
+                break;
+            case 'familyname':
                 $user->setFamilyName(Sanitizer::requireString($value));
                 break;
-            case 'name.givenName':
-            case 'givenName':
+            case 'givenname':
                 $user->setGivenName(Sanitizer::requireString($value));
                 break;
             case 'active':
@@ -930,11 +973,10 @@ class SCIM
                 $user->setPassword(Sanitizer::requireString($value));
                 break;
             case 'email':
-            case 'emails':
                 $user->setEmail(User::emailFromSCIM($value));
                 break;
             default:
-                $this->throwError(400, "The attribute '" . htmlentities((string) $path, ENT_QUOTES) . "' cannot be modified via PATCH.");
+                $this->throwError(400, "The attribute '" . htmlentities($path, ENT_QUOTES) . "' cannot be modified via PATCH.");
         }
     }
 
@@ -962,66 +1004,44 @@ class SCIM
 
     private function applyGroupOperation(Group $group, string $op, string $path, mixed $value): void
     {
-        $targetsMembers = $path === 'members';
-        $memberFilterId = null;
-        if (str_starts_with($path, 'members[')) {
-            $targetsMembers = true;
-            if (preg_match('/[a-f0-9]{8}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{12}/', $path, $matches)) {
-                $memberFilterId = $matches[0];
-            }
+        if (!in_array($op, ['add', 'replace', 'remove'], true)) {
+            $this->throwError(400, "Unsupported PATCH operation '" . htmlentities($op, ENT_QUOTES) . "'.");
         }
-
-        if ($targetsMembers) {
-            switch ($op) {
-                case 'add':
-                    foreach (Group::memberIdsFromSCIM($value) as $id) {
-                        $group->addMember($id);
-                    }
-                    break;
-                case 'replace':
-                    $group->setMembers(Group::memberIdsFromSCIM($value));
-                    break;
-                case 'remove':
-                    if ($memberFilterId !== null) {
-                        $group->removeMember($memberFilterId);
-                    } elseif ($value !== null) {
-                        foreach (Group::memberIdsFromSCIM($value) as $id) {
-                            $group->removeMember($id);
-                        }
-                    } else {
-                        $group->setMembers([]);
-                    }
-                    break;
-                default:
-                    $this->throwError(400, "Unsupported PATCH operation '" . htmlentities((string) $op, ENT_QUOTES) . "'.");
+        $attribute = self::normalizePath($path, Group::SCHEMA);
+        if ($attribute === '' && $op !== 'remove') {
+            foreach ($this->attributesWithoutPath($value) as $name => $attributeValue) {
+                if ($name === '') {
+                    $this->throwError(400, 'An attribute name was empty.');
+                }
+                $this->applyGroupOperation($group, $op, $name, $attributeValue);
             }
+        } elseif ($attribute === 'displayname' && $op !== 'remove') {
+            $this->setGroupDisplayName($group, $value);
+        } elseif ($attribute === 'members') {
+            $this->patchMembers($group, $op, $value);
+        } elseif ($op === 'remove' && preg_match('/^members\[\s*value\s+eq\s+"([^"]*)"\s*\]$/D', $attribute, $matches)) {
+            $group->removeMember($matches[1]);
+        } else {
+            // Among them any other members[...] filter: taking it for "all
+            // members" would empty the group.
+            $this->throwError(400, "The operation '" . $op . "' is not supported for '" . htmlentities($path, ENT_QUOTES) . "'.");
+        }
+    }
+
+    private function patchMembers(Group $group, string $op, mixed $value): void
+    {
+        if ($op === 'remove' && $value === null) {
+            $group->setMembers([]);
             return;
         }
-
-        if ($op === 'add' || $op === 'replace') {
-            if ($path === 'displayName') {
-                $this->setGroupDisplayName($group, $value);
-                return;
-            }
-            if ($path === '') {
-                if (!is_array($value)) {
-                    $this->throwError(400, 'A PATCH add/replace without a path requires an object value.');
-                }
-                foreach ($value as $attribute => $attributeValue) {
-                    if ($attribute === 'displayName') {
-                        $this->setGroupDisplayName($group, $attributeValue);
-                    } elseif ($attribute === 'members') {
-                        $group->setMembers(Group::memberIdsFromSCIM($attributeValue));
-                    } else {
-                        $this->throwError(400, "The attribute '" . htmlentities((string) $attribute, ENT_QUOTES) . "' cannot be modified via PATCH.");
-                    }
-                }
-                return;
-            }
-            $this->throwError(400, "The attribute '" . htmlentities((string) $path, ENT_QUOTES) . "' cannot be modified via PATCH.");
+        $members = Group::memberIdsFromSCIM($value);
+        if ($op === 'replace') {
+            $group->setMembers($members);
+            return;
         }
-
-        $this->throwError(400, "Unsupported PATCH operation '" . htmlentities((string) $op, ENT_QUOTES) . "' for path '" . htmlentities((string) $path, ENT_QUOTES) . "'.");
+        foreach ($members as $member) {
+            $op === 'add' ? $group->addMember($member) : $group->removeMember($member);
+        }
     }
 
     private function setGroupDisplayName(Group $group, mixed $value): void
