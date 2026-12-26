@@ -2,7 +2,6 @@
 
 use PHPUnit\Framework\TestCase;
 use VoltCMS\UserAccess\GroupProvider;
-use VoltCMS\UserAccess\LoginThrottle;
 use VoltCMS\UserAccess\SessionAuth;
 use VoltCMS\UserAccess\User;
 use VoltCMS\UserAccess\UserProvider;
@@ -17,11 +16,16 @@ class SessionAuthTest extends TestCase
     private SessionAuth $sessionAuth;
     private User $user;
     private ?array $sessionBackup;
+    private array $serverBackup;
 
     protected function setUp(): void
     {
         $this->sessionBackup = $_SESSION ?? null;
         $_SESSION = [];
+        $this->serverBackup = $_SERVER;
+        // A client address of its own keeps each test clear of the lockouts the
+        // others leave behind.
+        $_SERVER['REMOTE_ADDR'] = 'test-' . uniqid();
         $this->userProvider = UserProvider::getInstance(['directory' => 'tests/data/users']);
         $groupProvider = GroupProvider::getInstance(['directory' => 'tests/data/groups']);
         $this->userProvider->deleteAll();
@@ -37,13 +41,10 @@ class SessionAuthTest extends TestCase
 
     protected function tearDown(): void
     {
-        // The lockout is kept in shared storage, not the session; clear it so
-        // the next run does not start locked out.
-        $throttle = new LoginThrottle();
-        $throttle->reset($throttle->key('confirmuser', $this->user));
         $this->userProvider->deleteAll();
         self::resetSessionAuth();
         $_SESSION = $this->sessionBackup ?? [];
+        $_SERVER = $this->serverBackup;
     }
 
     private static function resetSessionAuth(): void
@@ -89,6 +90,22 @@ class SessionAuthTest extends TestCase
         $_SESSION[SessionAuth::UA_REFRESH] = 0;
 
         $this->assertFalse($this->nextRequest()->isLoggedIn());
+    }
+
+    public function testAUserNameWithAnAtSignCanSignIn(): void
+    {
+        $user = $this->createUser('someone@intranet');
+
+        $this->assertTrue($this->sessionAuth->login('someone@intranet', 'password', $this->sessionAuth->getCsrfToken()));
+        $this->assertSame($user->getId(), $this->sessionAuth->getLoggedInUser()?->getId());
+    }
+
+    public function testAnEmailAddressStillSignsIn(): void
+    {
+        $user = $this->createUser('mailuser', 'mail@example.com');
+
+        $this->assertTrue($this->sessionAuth->login('Mail@Example.com', 'password', $this->sessionAuth->getCsrfToken()));
+        $this->assertSame($user->getId(), $this->sessionAuth->getLoggedInUser()?->getId());
     }
 
     private function secondsFor(string $userName): float

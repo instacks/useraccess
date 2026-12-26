@@ -78,6 +78,35 @@ class UniquenessTest extends TestCase
         $this->userProvider->update($bert);
     }
 
+    // Either one signs a user in, so one user's name must not be another's
+    // e-mail address.
+    public function testAUserNameCannotBeAnotherUsersEmailAddress(): void
+    {
+        $this->createUser('anna', 'anna@example.com');
+
+        $this->expectExceptionMessage('EXCEPTION_USER_ALREADY_EXIST');
+        $this->createUser('Anna@example.com');
+    }
+
+    public function testAnEmailAddressCannotBeAnotherUsersName(): void
+    {
+        $this->createUser('anna@example.com');
+        $bert = $this->createUser('bert');
+        $bert->setEmail('anna@example.com');
+
+        $this->expectExceptionMessage('EXCEPTION_DUPLICATE_EMAIL');
+        $this->userProvider->update($bert);
+    }
+
+    public function testAUserNameCanBeTheUsersOwnEmailAddress(): void
+    {
+        $user = $this->createUser('anna@example.com', 'anna@example.com');
+        $user->setUserName('anna@example.org');
+        $user->setEmail('anna@example.org');
+
+        $this->assertSame('anna@example.org', $this->userProvider->update($user)->getEmail());
+    }
+
     // Two accounts with one name, as an earlier version could store them, have
     // to stay editable, or the clash could never be resolved.
     public function testAnExistingDuplicateCanStillBeEditedAndRenamed(): void

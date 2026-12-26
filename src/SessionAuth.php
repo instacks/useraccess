@@ -129,25 +129,15 @@ class SessionAuth
         return $id !== '' && $this->userProvider->exists('id', $id) ? $this->userProvider->read('id', $id) : null;
     }
 
-    private function get(string $userName): ?User
+    // Who a sign-in names: a user name, which may itself contain an '@', or
+    // else an e-mail address.
+    private function findUser(string $identifier): ?User
     {
-        return $this->findUser(self::$instance->userProvider, $userName);
-    }
-
-    private function findUser(UserProviderInterface $userProvider, string $userName): ?User
-    {
-        if (strpos($userName, '@') !== false) {
-            $users = $userProvider->find('email', $userName);
-            if (!empty($users) && count($users) === 1) {
-                return $users[0];
-            }
-        } else {
-            $users = $userProvider->find('userName', $userName);
-            if (!empty($users) && count($users) === 1) {
-                return $users[0];
-            }
+        $users = $this->userProvider->find('userName', $identifier);
+        if ($users === [] && str_contains($identifier, '@')) {
+            $users = $this->userProvider->find('email', $identifier);
         }
-        return null;
+        return count($users) === 1 ? $users[0] : null;
     }
 
     private function setSessionInfo(?User $user, int $loginAttempts): void
@@ -178,7 +168,7 @@ class SessionAuth
         $locked = false;
         $userName = trim(strtolower($userName));
         $password = trim($password);
-        $user = $userName === '' ? null : $this->get($userName);
+        $user = $userName === '' ? null : $this->findUser($userName);
         $throttleKey = $this->throttle->key($userName, $user);
         if (!empty($userName) && !empty($password)) {
             if ($this->throttle->isLocked($throttleKey)) {

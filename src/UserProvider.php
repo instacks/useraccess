@@ -81,24 +81,28 @@ class UserProvider implements UserProviderInterface
         });
     }
 
-    // Refuses a user name or e-mail address another user has: with two matches
-    // a sign-in could not tell which of them is meant, and refuses both. Runs
+    // Refuses a user name or e-mail address another user has as either: both
+    // sign a user in, and with two matches a sign-in could not tell which of
+    // them is meant. Runs
     // inside the lock, so the answer still holds when the write happens. Only
     // what differs from $stored is checked, so that a clash that is already in
     // the store does not block unrelated changes.
     private function assertUnique(User $user, ?User $stored): void
     {
-        if (strcasecmp($user->getUserName(), $stored?->getUserName() ?? '') !== 0 && $this->isTaken('userName', $user->getUserName(), $user->getId())) {
+        if (strcasecmp($user->getUserName(), $stored?->getUserName() ?? '') !== 0 && $this->isTaken($user->getUserName(), $user->getId())) {
             throw new Exception('EXCEPTION_USER_ALREADY_EXIST');
         }
-        if (strcasecmp($user->getEmail(), $stored?->getEmail() ?? '') !== 0 && $this->isTaken('email', $user->getEmail(), $user->getId())) {
+        if (strcasecmp($user->getEmail(), $stored?->getEmail() ?? '') !== 0 && $this->isTaken($user->getEmail(), $user->getId())) {
             throw new Exception('EXCEPTION_DUPLICATE_EMAIL');
         }
     }
 
-    private function isTaken(string $attribute, string $value, string $exceptId): bool
+    private function isTaken(string $identifier, string $exceptId): bool
     {
-        foreach ($this->find($attribute, $value) as $user) {
+        if ($identifier === '') {
+            return false;
+        }
+        foreach ([...$this->find('userName', $identifier), ...$this->find('email', $identifier)] as $user) {
             if ($user->getId() !== $exceptId) {
                 return true;
             }
