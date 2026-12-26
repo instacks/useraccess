@@ -2,6 +2,9 @@
 
 namespace VoltCMS\UserAccess;
 
+use Closure;
+use Exception;
+use Throwable;
 use VoltCMS\FileDB\FileDB;
 
 // What the three providers need from FileDB, with the parts of its behavior
@@ -10,66 +13,109 @@ use VoltCMS\FileDB\FileDB;
 // FileDB's own search expands '*' wildcards, so a lookup built from client
 // input could match a document other than the one it names. find() here
 // compares whole values instead.
+//
+// FileDB also gives up on the whole directory when one file in it cannot be
+// read. Here such a file is logged and skipped, so that one damaged account
+// does not lock everybody else out. isDamaged() tells the providers about it:
+// what the file held is unknown, so they must not hand its name to anyone else.
+/** @template T of object */
 class DocumentStore
 {
+    private const FILE_EXTENSION = '.json';
     private FileDB $db;
+    private string $directory;
+    /** @var Closure(array<string, mixed>): ?T */
+    private Closure $restore;
+    /** @var array<string, true> */
+    private array $reported = [];
 
-    public function __construct(string $directory)
+    // $restore turns a document into its entity. It returns null for a document
+    // of another kind and throws for one that is damaged.
+    /** @param Closure(array<string, mixed>): ?T $restore */
+    public function __construct(string $directory, Closure $restore)
     {
+        $directory = rtrim($directory, '/') ?: '/';
         $this->db = new FileDB($directory);
+        $this->directory = $directory;
+        $this->restore = $restore;
         Utils::protectDirectory($directory);
     }
 
-    // The document with this id, or null. Ids become file names, so anything
-    // but a UUID is answered without touching the file system.
-    public function read(string $id): ?array
+    // The entity with this id, or null. Ids become file names, so anything but
+    // a UUID is answered without touching the file system.
+    /** @return ?T */
+    public function read(string $id): ?object
     {
         $id = trim(strtolower($id));
         if (!preg_match(Sanitizer::REGEX_UUID, $id)) {
             return null;
         }
-        return $this->db->read($id)[0] ?? null;
+        try {
+            return $this->load($id)[1] ?? null;
+        } catch (Throwable $e) {
+            $this->report($id, $e);
+            return null;
+        }
     }
 
+    /** @return list<T> */
     public function readAll(): array
     {
-        return $this->db->readAll();
+        return array_column($this->loadAll(), 1);
     }
 
-    // The documents whose $attribute is exactly $value. Names and e-mail
+    // The entities whose $attribute is exactly $value. Names and e-mail
     // addresses are compared without regard to (ASCII) case, as SCIM defines
     // them; pass $caseSensitive for values where case carries meaning.
+    /** @return list<T> */
     public function find(string $attribute, string $value, bool $caseSensitive = false): array
     {
         $attribute = trim($attribute);
         $value = trim($value);
         if ($attribute === 'id') {
-            $document = $this->read($value);
-            return $document === null ? [] : [$document];
+            $entity = $this->read($value);
+            return $entity === null ? [] : [$entity];
         }
         $matches = [];
-        foreach ($this->readAll() as $document) {
+        foreach ($this->loadAll() as [$document, $entity]) {
             $candidate = $document[$attribute] ?? null;
             if (!is_scalar($candidate)) {
                 continue;
             }
             $candidate = (string) $candidate;
             if ($caseSensitive ? $candidate === $value : strcasecmp($candidate, $value) === 0) {
-                $matches[] = $document;
+                $matches[] = $entity;
             }
         }
         return $matches;
     }
 
-    // Stores a new document and returns it with the id FileDB gave it.
-    public function create(array $attributes): array
+    // Whether there is a file whose content is unknown.
+    public function isDamaged(): bool
     {
-        return $this->db->read($this->db->create($attributes))[0];
+        $damaged = false;
+        $this->loadAll($damaged);
+        return $damaged;
     }
 
-    public function update(string $id, array $attributes): void
+    // Stores a new document and returns its entity, with the id FileDB gave it.
+    /**
+     * @param array<string, mixed> $attributes
+     * @return T
+     */
+    public function create(array $attributes): object
     {
-        $this->db->update($id, $attributes);
+        return $this->stored($this->db->create($attributes));
+    }
+
+    // Returns the entity as it is stored now, with its new timestamp.
+    /**
+     * @param array<string, mixed> $attributes
+     * @return T
+     */
+    public function update(string $id, array $attributes): object
+    {
+        return $this->stored($this->db->update($id, $attributes));
     }
 
     public function delete(string $id): void
@@ -79,7 +125,78 @@ class DocumentStore
 
     public function deleteAll(): void
     {
-        $this->db->deleteAll();
+        $this->reported = [];
+        foreach ($this->ids() as $id) {
+            try {
+                $this->db->delete($id);
+            } catch (Throwable) {
+                // FileDB reads a file before it deletes it.
+                unlink($this->directory . '/' . $id . self::FILE_EXTENSION);
+            }
+        }
+    }
+
+    /** @return T */
+    private function stored(string $id): object
+    {
+        return $this->load($id)[1] ?? throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
+    }
+
+    // The names of the document files. Not glob(), which would read brackets in
+    // the directory's name as a pattern.
+    /** @return list<string> */
+    private function ids(): array
+    {
+        $ids = [];
+        foreach (scandir($this->directory) ?: [] as $file) {
+            if (str_ends_with($file, self::FILE_EXTENSION)) {
+                $ids[] = substr($file, 0, -strlen(self::FILE_EXTENSION));
+            }
+        }
+        return $ids;
+    }
+
+    /** @return list<array{array<string, mixed>, T}> */
+    private function loadAll(bool &$damaged = false): array
+    {
+        $loaded = [];
+        foreach ($this->ids() as $id) {
+            try {
+                $loaded[] = $this->load($id);
+                unset($this->reported[$id]);
+            } catch (Throwable $e) {
+                $damaged = true;
+                $this->report($id, $e);
+            }
+        }
+        return array_values(array_filter($loaded));
+    }
+
+    // One document and its entity. Null when there is none, or when it belongs
+    // to another provider; throws when it cannot be read.
+    /** @return ?array{array<string, mixed>, T} */
+    private function load(string $id): ?array
+    {
+        $document = $this->db->read($id)[0] ?? null;
+        if ($document === null) {
+            return null;
+        }
+        $entity = ($this->restore)($document);
+        if ($entity === null) {
+            return null;
+        }
+        if (($document['_id'] ?? null) !== $id) {
+            throw new Exception('The id in the document is not the name of the file.');
+        }
+        return [$document, $entity];
+    }
+
+    private function report(string $id, Throwable $e): void
+    {
+        if (!isset($this->reported[$id])) {
+            $this->reported[$id] = true;
+            error_log('UserAccess: skipping the unreadable file ' . $this->directory . '/' . $id . self::FILE_EXTENSION . ' (' . $e->getMessage() . ')');
+        }
     }
 
 }

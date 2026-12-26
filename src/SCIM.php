@@ -1130,6 +1130,8 @@ class SCIM
                 return 'At least one active administrator is required.';
             case 'EXCEPTION_DUPLICATE_EMAIL':
                 return 'A user with that email already exists.';
+            case 'EXCEPTION_STORE_DAMAGED':
+                return 'A stored file is unreadable, so it is unknown which names are taken. The error log of the server names the file.';
             case 'EXCEPTION_INVALID_TYPE':
                 return 'An attribute value is missing or has the wrong type.';
             case 'EXCEPTION_INVALID_EMAIL':

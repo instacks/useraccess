@@ -10,6 +10,7 @@ class GroupProvider implements GroupProviderInterface
     public const ADMINISTRATORS = 'Administrators';
 
     private static ?self $instance = null;
+    /** @var DocumentStore<Group> */
     private DocumentStore $store;
 
     public static function getInstance(?array $config = null): self
@@ -21,7 +22,7 @@ class GroupProvider implements GroupProviderInterface
                 $directory = $config['directory'];
             }
             self::$instance = new self();
-            self::$instance->store = new DocumentStore($directory);
+            self::$instance->store = new DocumentStore($directory, self::restore(...));
             self::$instance->createAdminGroup();
         }
         return self::$instance;
@@ -63,20 +64,20 @@ class GroupProvider implements GroupProviderInterface
     {
         return Lock::exclusive(function () use ($group) {
             $this->assertUnique($group, null);
-            return $this->documentToEntry($this->store->create($group->getAttributes()));
+            return $this->store->create($group->getAttributes());
         });
     }
 
     public function readAll(): array
     {
-        return $this->documentsToEntries($this->store->readAll());
+        return $this->store->readAll();
     }
 
     // Exact matches only, but regardless of case; 'id' is looked up like any
     // other attribute.
     public function find(string $attribute, string $value): array
     {
-        return $this->documentsToEntries($this->store->find($attribute, $value));
+        return $this->store->find($attribute, $value);
     }
 
     public function update(Group $group): Group
@@ -92,8 +93,7 @@ class GroupProvider implements GroupProviderInterface
                     throw new Exception('EXCEPTION_LAST_ADMIN');
                 }
             }
-            $this->store->update($group->getId(), $group->getAttributes());
-            return $group;
+            return $this->store->update($group->getId(), $group->getAttributes());
         });
     }
 
@@ -102,6 +102,9 @@ class GroupProvider implements GroupProviderInterface
     {
         if ($stored !== null && strcasecmp($group->getDisplayName(), $stored->getDisplayName()) === 0) {
             return;
+        }
+        if ($this->store->isDamaged()) {
+            throw new Exception('EXCEPTION_STORE_DAMAGED');
         }
         foreach ($this->find('displayName', $group->getDisplayName()) as $other) {
             if ($other->getId() !== $group->getId()) {
@@ -160,26 +163,34 @@ class GroupProvider implements GroupProviderInterface
 
     private function createAdminGroup(): void
     {
-        if (!$this->exists('displayName', self::ADMINISTRATORS)) {
+        if ($this->exists('displayName', self::ADMINISTRATORS)) {
+            return;
+        }
+        Lock::exclusive(function () {
+            // Asked again, because another request may have just created it.
+            // While a file is unreadable it may be this very group; a second,
+            // empty one would hide it, so nobody is an administrator until the
+            // file is repaired.
+            if ($this->exists('displayName', self::ADMINISTRATORS) || $this->store->isDamaged()) {
+                return;
+            }
             $administrators = new Group();
             $administrators->setDisplayName(self::ADMINISTRATORS);
             $this->create($administrators);
-        }
+        });
     }
 
-    private function documentsToEntries(array $items): array
+    // Null for a user: without a configured directory both providers share one.
+    private static function restore(array $document): ?Group
     {
-        $result = [];
-        foreach ($items as $item) {
-            $result[] = $this->documentToEntry($item);
+        if (in_array(User::SCHEMA, $document['schemas'] ?? [], true)) {
+            return null;
         }
-        return $result;
-    }
-
-    private function documentToEntry(array $attributes): Group
-    {
+        if (!isset($document['displayName'])) {
+            throw new Exception('The group has no display name.');
+        }
         $group = new Group();
-        $group->setAttributes($attributes);
+        $group->setAttributes($document);
         return $group;
     }
 

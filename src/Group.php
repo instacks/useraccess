@@ -124,6 +124,10 @@ class Group
         return $result;
     }
 
+    // Restores a stored document, whose keys are those of getAttributes().
+    // Members are taken as they are: looking them up here would drop one whose
+    // file is unreadable at the moment. Input from anywhere else goes through
+    // the setters or fromSCIM().
     public function setAttributes(array $attributes): void
     {
         if (array_key_exists('schemas', $attributes)) {
@@ -133,10 +137,10 @@ class Group
             $this->_id = $attributes['_id'];
         }
         if (array_key_exists('displayName', $attributes)) {
-            $this->setDisplayName($attributes['displayName']);
+            $this->displayName = $attributes['displayName'];
         }
         if (array_key_exists('members', $attributes)) {
-            $this->setMembers($attributes['members']);
+            $this->members = $attributes['members'];
         }
         if (array_key_exists('_created', $attributes)) {
             $this->_created = $attributes['_created'];

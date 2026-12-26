@@ -7,6 +7,7 @@ use Exception;
 class PasskeyProvider implements PasskeyProviderInterface
 {
     private static ?self $instance = null;
+    /** @var DocumentStore<Passkey> */
     private DocumentStore $store;
 
     // The default directory is a subdirectory, not the 'data' the user and
@@ -21,7 +22,7 @@ class PasskeyProvider implements PasskeyProviderInterface
                 $directory = $config['directory'];
             }
             self::$instance = new self();
-            self::$instance->store = new DocumentStore($directory);
+            self::$instance->store = new DocumentStore($directory, self::restore(...));
         }
         return self::$instance;
     }
@@ -65,14 +66,14 @@ class PasskeyProvider implements PasskeyProviderInterface
             if ($this->exists('credentialId', $passkey->getCredentialId())) {
                 throw new Exception('EXCEPTION_PASSKEY_ALREADY_EXIST');
             } else {
-                return $this->documentToEntry($this->store->create($passkey->getAttributes()));
+                return $this->store->create($passkey->getAttributes());
             }
         });
     }
 
     public function readAll(): array
     {
-        return $this->documentsToEntries($this->store->readAll());
+        return $this->store->readAll();
     }
 
     // Credential ids are base64url, where case is significant: two different
@@ -80,15 +81,14 @@ class PasskeyProvider implements PasskeyProviderInterface
     // to the other.
     public function find(string $attribute, string $value): array
     {
-        return $this->documentsToEntries($this->store->find($attribute, $value, true));
+        return $this->store->find($attribute, $value, true);
     }
 
     public function update(Passkey $passkey): Passkey
     {
         return Lock::exclusive(function () use ($passkey) {
             if ($this->exists('id', $passkey->getId())) {
-                $this->store->update($passkey->getId(), $passkey->getAttributes());
-                return $passkey;
+                return $this->store->update($passkey->getId(), $passkey->getAttributes());
             } else {
                 throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
             }
@@ -114,19 +114,13 @@ class PasskeyProvider implements PasskeyProviderInterface
         });
     }
 
-    private function documentsToEntries(array $items): array
+    private static function restore(array $document): Passkey
     {
-        $result = [];
-        foreach ($items as $item) {
-            $result[] = $this->documentToEntry($item);
+        if (!isset($document['credentialId'], $document['userId'])) {
+            throw new Exception('The passkey has no credential id or no user.');
         }
-        return $result;
-    }
-
-    private function documentToEntry(array $attributes): Passkey
-    {
         $passkey = new Passkey();
-        $passkey->setAttributes($attributes);
+        $passkey->setAttributes($document);
         return $passkey;
     }
 

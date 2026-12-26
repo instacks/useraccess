@@ -7,6 +7,7 @@ use Exception;
 class UserProvider implements UserProviderInterface
 {
     private static ?self $instance = null;
+    /** @var DocumentStore<User> */
     private DocumentStore $store;
 
     public static function getInstance(?array $config = null): self
@@ -18,7 +19,7 @@ class UserProvider implements UserProviderInterface
                 $directory = $config['directory'];
             }
             self::$instance = new self();
-            self::$instance->store = new DocumentStore($directory);
+            self::$instance->store = new DocumentStore($directory, self::restore(...));
         }
         return self::$instance;
     }
@@ -51,21 +52,24 @@ class UserProvider implements UserProviderInterface
     public function create(User $user): User
     {
         return Lock::exclusive(function () use ($user) {
+            if ($user->getUserName() === '') {
+                throw new Exception('EXCEPTION_INVALID_USER_NAME');
+            }
             $this->assertUnique($user, null);
-            return $this->documentToEntry($this->store->create($user->getAttributes()));
+            return $this->store->create($user->getAttributes());
         });
     }
 
     public function readAll(): array
     {
-        return $this->documentsToEntries($this->store->readAll());
+        return $this->store->readAll();
     }
 
     // Exact matches only, but regardless of case; 'id' is looked up like any
     // other attribute.
     public function find(string $attribute, string $value): array
     {
-        return $this->documentsToEntries($this->store->find($attribute, $value));
+        return $this->store->find($attribute, $value);
     }
 
     public function update(User $user): User
@@ -76,17 +80,15 @@ class UserProvider implements UserProviderInterface
             if ($stored->isActive() && !$user->isActive()) {
                 $this->assertNotLastAdministrator($user->getId());
             }
-            $this->store->update($user->getId(), $user->getAttributes());
-            return $user;
+            return $this->store->update($user->getId(), $user->getAttributes());
         });
     }
 
     // Refuses a user name or e-mail address another user has as either: both
     // sign a user in, and with two matches a sign-in could not tell which of
-    // them is meant. Runs
-    // inside the lock, so the answer still holds when the write happens. Only
-    // what differs from $stored is checked, so that a clash that is already in
-    // the store does not block unrelated changes.
+    // them is meant. Runs inside the lock, so the answer still holds when the
+    // write happens. Only what differs from $stored is checked, so that a clash
+    // that is already in the store does not block unrelated changes.
     private function assertUnique(User $user, ?User $stored): void
     {
         if (strcasecmp($user->getUserName(), $stored?->getUserName() ?? '') !== 0 && $this->isTaken($user->getUserName(), $user->getId())) {
@@ -101,6 +103,10 @@ class UserProvider implements UserProviderInterface
     {
         if ($identifier === '') {
             return false;
+        }
+        // The unreadable user may be the one who has this name.
+        if ($this->store->isDamaged()) {
+            throw new Exception('EXCEPTION_STORE_DAMAGED');
         }
         foreach ([...$this->find('userName', $identifier), ...$this->find('email', $identifier)] as $user) {
             if ($user->getId() !== $exceptId) {
@@ -156,19 +162,17 @@ class UserProvider implements UserProviderInterface
         });
     }
 
-    private function documentsToEntries(array $items): array
+    // Null for a group: without a configured directory both providers share one.
+    private static function restore(array $document): ?User
     {
-        $result = [];
-        foreach ($items as $item) {
-            $result[] = $this->documentToEntry($item);
+        if (in_array(Group::SCHEMA, $document['schemas'] ?? [], true)) {
+            return null;
         }
-        return $result;
-    }
-
-    private function documentToEntry(array $attributes): User
-    {
         $user = new User();
-        $user->setAttributes($attributes);
+        $user->setAttributes($document);
+        if ($user->getUserName() === '') {
+            throw new Exception('The user has no user name.');
+        }
         return $user;
     }
 
