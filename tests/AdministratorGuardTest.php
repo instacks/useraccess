@@ -97,6 +97,16 @@ class AdministratorGuardTest extends TestCase
         $this->assertThrows('EXCEPTION_LAST_ADMIN', fn() => $this->userProvider->delete($this->admin->getId()));
     }
 
+    // A file written by other means may list a member twice.
+    public function testAnAdministratorListedTwiceCountsOnce(): void
+    {
+        $group = $this->administrators();
+        $group->setAttributes(['members' => [$this->admin->getId(), $this->admin->getId()]]);
+        $this->groupProvider->update($group);
+
+        $this->assertThrows('EXCEPTION_LAST_ADMIN', fn() => $this->userProvider->delete($this->admin->getId()));
+    }
+
     public function testTheLastActiveAdministratorCannotLeaveTheGroup(): void
     {
         $inactive = $this->createUser('inactive', false);

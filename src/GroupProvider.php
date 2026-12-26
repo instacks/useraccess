@@ -146,7 +146,7 @@ class GroupProvider implements GroupProviderInterface
     {
         $userProvider = UserProvider::getInstance();
         $active = [];
-        foreach ($group->getMembers() as $id) {
+        foreach (array_unique($group->getMembers()) as $id) {
             if ($userProvider->exists('id', $id) && $userProvider->read('id', $id)->isActive()) {
                 $active[] = $id;
             }
