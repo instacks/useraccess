@@ -16,8 +16,8 @@ session and some answers of the SCIM API changed. Nothing below has a compatibil
 
 ### Before you update
 
-- **Duplicates.** Names and addresses have to be unique now (see [Users and groups](#users-and-groups)). Existing
-  duplicates stay readable, but such a user can only be changed once the duplicate is gone.
+- **Duplicates.** Names and addresses have to be unique now (see [Users and groups](#users-and-groups)). Two
+  users who already share a name or an address stay readable and editable, but neither of them can sign in with it.
 - **An active administrator.** The rule that one has to remain does not create one.
 - **Data directories must be writable** for the lock, the lockout counters and the staging of new files: `.lock`,
   `.staging` and `.throttle` (in the user directory). Leave them out of backups. The old files in the temporary
@@ -79,8 +79,8 @@ A user provider of your own has no directory for the lockout, so pass a `LoginTh
 - Lookups (`find()`, `exists()`, `read()`) compare the whole value. `*` is no wildcard, and an id has to be a UUID.
 - User names consist of 1 to 254 characters out of `A-Z a-z 0-9 _ - . + @` (before: only the first character was checked).
   A stored name with others still works for signing in, but has to be changed with the next `PUT` of the user.
-- `create()` and `update()` refuse a user name or an e-mail address somebody else has as either of the two, a group name
-  that is taken, and a user without a name.
+- `create()` and `update()` refuse a user name or an e-mail address somebody else has as either of the two, and a
+  group name that is taken; `create()` also a user without a name.
 - `update()` returns the entity as read back from the store.
 - `Administrators` cannot be renamed or deleted (`EXCEPTION_BUILTIN_GROUP`). Its last active member cannot be removed,
   deactivated or deleted (`EXCEPTION_LAST_ADMIN`).
