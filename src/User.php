@@ -151,6 +151,14 @@ class User
         $this->passwordHash = trim($passwordHash);
     }
 
+    // Changes whenever the password does, without giving the hash away. A
+    // session keeps it to notice that the password it was opened with is no
+    // longer the current one.
+    public function getPasswordFingerprint(): string
+    {
+        return hash('sha256', $this->passwordHash);
+    }
+
     public static function hashPassword(string $password): string
     {
         self::validatePassword($password);

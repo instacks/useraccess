@@ -306,6 +306,11 @@ class SCIM
             $change($user);
             return $this->userProvider->update($user);
         }));
+        // Another password ends the user's sessions, except for the one the
+        // change came from.
+        if ($user->getId() === $this->sessionAuth->getLoggedInUser()?->getId()) {
+            $this->sessionAuth->renew();
+        }
         $this->writeAudit($action, 'User', $user->getId(), $user->getUserName());
         $payload = $user->toSCIM();
         unset($payload['_modified']);

@@ -6,7 +6,6 @@ use Exception;
 
 class SessionAuth
 {
-    public const HTTP_REFERER = 'HTTP_REFERER';
     public const HTTP_X_CSRF_TOKEN = 'HTTP_X_CSRF_TOKEN';
     public const UA_AUTH = 'UA_AUTH';
     // Whose session it is. The name and e-mail address beside it are only for
@@ -22,8 +21,8 @@ class SessionAuth
     // Sensitive actions such as adding a passkey require it to be recent; the
     // periodic session refresh does not renew it.
     public const UA_AUTHENTICATED = 'UA_AUTHENTICATED';
-
-    public const SESSION_REFRESH_TIME = 60;
+    // User::getPasswordFingerprint() at the time of the sign-in.
+    public const UA_FINGERPRINT = 'UA_FINGERPRINT';
 
     private static ?SessionAuth $instance = null;
 
@@ -32,13 +31,15 @@ class SessionAuth
     private ?GroupProviderInterface $groupProvider = null;
     private ?User $loggedInUser = null;
     private int $maxLoginAttempts = 10;
-    private int $refreshTime = 60;
+    private int $refreshTime = 0;
     private ?LoginThrottle $throttle = null;
 
     // $throttle counts failed sign-ins, for HTTP Basic as well. Without one the
     // counts are kept in the directory of the user store, with a lockout after
-    // $maxLoginAttempts failures.
-    public static function getInstance(UserProviderInterface $userProvider, GroupProviderInterface $groupProvider, int $maxLoginAttempts = 10, int $refreshTime = 60, ?LoginThrottle $throttle = null): SessionAuth
+    // $maxLoginAttempts failures. Every request checks that the user still
+    // exists, is active and has the same password; a $refreshTime above 0 lets
+    // isLoggedIn() rely on the last check for that many seconds.
+    public static function getInstance(UserProviderInterface $userProvider, GroupProviderInterface $groupProvider, int $maxLoginAttempts = 10, int $refreshTime = 0, ?LoginThrottle $throttle = null): SessionAuth
     {
         if (self::$instance === null) {
             self::$instance = new self();
@@ -80,7 +81,8 @@ class SessionAuth
                 'secure' => Utils::isHttps(),
             ];
             session_set_cookie_params($sessionSettings);
-            session_start();
+            // Strict mode: an id the server did not issue is replaced.
+            session_start(['use_strict_mode' => true]);
         }
         if (session_status() === PHP_SESSION_ACTIVE) {
             if (!array_key_exists(self::UA_AUTH, $_SESSION)) {
@@ -108,22 +110,65 @@ class SessionAuth
                 $_SESSION[self::UA_REFRESH] = 0;
             }
 
-            // refresh logged in user if last refresh time is too old
-            if ($_SESSION[self::UA_AUTH] === true &&
-                $_SESSION[self::UA_REFRESH] < self::$instance->now - self::$instance->refreshTime) {
-                $user = self::$instance->getById($_SESSION[self::UA_USERID]);
-                if ($user !== null && $user->isActive()) {
-                    self::$instance->setSessionInfo($user);
-                } else {
-                    self::$instance->setSessionInfo(null);
-                }
+            if ($this->isLoggedIn() && $_SESSION[self::UA_REFRESH] <= $this->now - $this->refreshTime) {
+                $this->refresh();
             }
         }
     }
 
-    private function getById(string $id): ?User
+    // Reads the signed-in user anew. The session ends when the user is gone or
+    // inactive, or has another password than the one it was opened with.
+    private function refresh(): void
     {
-        return $id !== '' && $this->userProvider->exists('id', $id) ? $this->userProvider->read('id', $id) : null;
+        $user = $this->readUser();
+        if ($user !== null && !hash_equals($user->getPasswordFingerprint(), (string) ($_SESSION[self::UA_FINGERPRINT] ?? ''))) {
+            $user = null;
+        }
+        $this->setSessionInfo($user);
+    }
+
+    private function readUser(): ?User
+    {
+        $id = $_SESSION[self::UA_USERID];
+        if ($id === '' || !$this->userProvider->exists('id', $id)) {
+            return null;
+        }
+        $user = $this->userProvider->read('id', $id);
+        return $user->isActive() ? $user : null;
+    }
+
+    // Keeps this session after its own user changed their password, which ends
+    // all the others. Call it after storing the change, in a request that had
+    // the user from getLoggedInUser() before.
+    public function renew(): void
+    {
+        if ($this->loggedInUser === null) {
+            return;
+        }
+        $previous = $_SESSION[self::UA_FINGERPRINT];
+        $this->setSessionInfo($this->readUser());
+        if (($_SESSION[self::UA_FINGERPRINT] ?? '') !== $previous) {
+            $this->replaceSessionId();
+        }
+    }
+
+    private function replaceSessionId(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
+            session_regenerate_id(true);
+        }
+    }
+
+    // Opens a session for $user, or ends it when that is null. Id and CSRF token
+    // change with it, so nothing known from before is worth anything after.
+    private function changeUser(?User $user): void
+    {
+        $this->replaceSessionId();
+        $_SESSION[self::UA_CSRF] = bin2hex(random_bytes(32));
+        $this->setSessionInfo($user);
+        if ($user !== null) {
+            $this->markAuthenticated($user);
+        }
     }
 
     // Who a sign-in names: a user name, which may itself contain an '@', or
@@ -145,16 +190,17 @@ class SessionAuth
             $_SESSION[self::UA_USERNAME] = $user->getUserName();
             $_SESSION[self::UA_DISPLAYNAME] = $user->getDisplayName();
             $_SESSION[self::UA_EMAIL] = $user->getEmail();
+            $_SESSION[self::UA_FINGERPRINT] = $user->getPasswordFingerprint();
         } else {
             $_SESSION[self::UA_AUTH] = false;
             $_SESSION[self::UA_USERID] = '';
             $_SESSION[self::UA_USERNAME] = '';
             $_SESSION[self::UA_DISPLAYNAME] = '';
             $_SESSION[self::UA_EMAIL] = '';
-            unset($_SESSION[self::UA_AUTHENTICATED]);
+            unset($_SESSION[self::UA_AUTHENTICATED], $_SESSION[self::UA_FINGERPRINT]);
         }
-        $_SESSION[self::UA_REFRESH] = self::$instance->now;
-        self::$instance->loggedInUser = $user;
+        $_SESSION[self::UA_REFRESH] = $this->now;
+        $this->loggedInUser = $user;
     }
 
     // Signs in with a user name or e-mail address. False with 401 when that
@@ -187,13 +233,7 @@ class SessionAuth
                 if ($user === null) {
                     User::verifyPasswordOfNobody($password);
                 } elseif ($user->verifyPassword($password) && $user->isActive() && $this->getThrottle()->registerSuccess($throttleKey)) {
-                    // Prevent session fixation: issue a fresh session id on
-                    // privilege change (successful authentication).
-                    if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
-                        session_regenerate_id(true);
-                    }
-                    $this->setSessionInfo($user);
-                    $this->markAuthenticated($user);
+                    $this->changeUser($user);
                     $result = true;
                 }
             }
@@ -231,11 +271,7 @@ class SessionAuth
             http_response_code(401);
             return false;
         }
-        if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
-            session_regenerate_id(true);
-        }
-        $this->setSessionInfo($user);
-        $this->markAuthenticated($user);
+        $this->changeUser($user);
         return true;
     }
 
@@ -302,7 +338,7 @@ class SessionAuth
 
     public function isLoggedIn(): bool
     {
-        return $_SESSION[self::UA_AUTH];
+        return ($_SESSION[self::UA_AUTH] ?? false) === true;
     }
 
     public function enforceLoggedIn(): void
@@ -330,10 +366,11 @@ class SessionAuth
         exit();
     }
 
+    // What else the host keeps in the session is its own to clear.
     public function logout(): void
     {
         if ($this->isLoggedIn()) {
-            $this->setSessionInfo(null);
+            $this->changeUser(null);
         }
     }
 
@@ -344,15 +381,10 @@ class SessionAuth
 
     public function getLoggedInUser(): ?User
     {
-        if ($this->isLoggedIn()) {
-            if ($this->loggedInUser !== null) {
-                return $this->loggedInUser;
-            } else {
-                return $this->getById($_SESSION[self::UA_USERID]);
-            }
-        } else {
-            return null;
+        if ($this->isLoggedIn() && $this->loggedInUser === null) {
+            $this->refresh();
         }
+        return $this->loggedInUser;
     }
 
     public function isMemberOfGroup(string $requiredGroup): bool
