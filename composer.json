@@ -20,13 +20,13 @@
         "phpunit/phpunit": "^13",
         "phpstan/phpstan": "*",
         "squizlabs/php_codesniffer": "*",
-        "web-auth/webauthn-lib": "^5.3.13"
+        "web-auth/webauthn-lib": "^5.3.18"
     },
     "suggest": {
-        "web-auth/webauthn-lib": "^5.3.13, for passkey (WebAuthn) sign-in through PasskeyAuth"
+        "web-auth/webauthn-lib": "^5.3.18, for passkey (WebAuthn) sign-in through PasskeyAuth"
     },
     "conflict": {
-        "web-auth/webauthn-lib": "<5.3.13 || >=6.0"
+        "web-auth/webauthn-lib": "<5.3.18 || >=6.0"
     },
     "autoload": {
         "psr-4": {

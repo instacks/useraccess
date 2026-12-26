@@ -7,7 +7,7 @@ package, PSR-4 `VoltCMS\UserAccess\` → `src/`; embedded in a host app, not run
 `BearerAuth`, `PasskeyAuth`), `LoginThrottle`, `Lock`, `AuditLog`, `Sanitizer`, `Utils` and the dead `RestApp`; `demo/api` wires them
 together, `demo/ui` is a Bootstrap 5 admin UI. Passkeys rely on `web-auth/webauthn-lib` (the standalone library of
 webauthn-framework, ~30 packages with Symfony's serializer stack), which is therefore **optional**: `suggest` + `require-dev`,
-with a `conflict` pinning an installed copy to ^5.3.13 (earlier releases carry security advisories). Open work: **TODO.md**.
+with a `conflict` pinning an installed copy to ^5.3.18 (earlier releases carry security advisories). Open work: **TODO.md**.
 
 ## Build & test
 

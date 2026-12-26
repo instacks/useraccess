@@ -96,7 +96,7 @@ class PasskeyAuth
         // Fail with instructions rather than an "unknown class" fatal further
         // down when the optional package is missing.
         if (!self::isAvailable()) {
-            throw new Exception('Passkeys need the web-auth/webauthn-lib package; install it with: composer require web-auth/webauthn-lib:^5.3.13');
+            throw new Exception('Passkeys need the web-auth/webauthn-lib package; install it with: composer require web-auth/webauthn-lib:^5.3.18');
         }
         $rpId = trim(strtolower($rpId));
         $origins = [];
@@ -136,7 +136,7 @@ class PasskeyAuth
     }
 
     // Whether webauthn-lib is installed. CredentialRecord arrived in 5.3;
-    // composer.json's conflict keeps an installed copy at 5.3.13 or later, the
+    // composer.json's conflict keeps an installed copy at 5.3.18 or later, the
     // first release without the known advisories.
     public static function isAvailable(): bool
     {
