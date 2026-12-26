@@ -161,8 +161,17 @@ class SessionAuth
         self::$instance->loggedInUser = $user;
     }
 
-    public function login(string $userName, string $password, ?string $csrfToken = null): bool
+    // Signs in with a user name or e-mail address. False with 401 when that
+    // fails and with 429 when there were too many failures. Without the
+    // session's CSRF token it answers 403 and does nothing: the request may not
+    // come from our own page, so it neither ends the session nor counts as a
+    // failed attempt.
+    public function login(string $userName, string $password, ?string $csrfToken): bool
     {
+        if (!$this->isValidCsrfToken($csrfToken)) {
+            http_response_code(403);
+            return false;
+        }
         $result = false;
         $attempted = false;
         $locked = false;
@@ -182,17 +191,15 @@ class SessionAuth
                 if ($user === null) {
                     User::verifyPasswordOfNobody($password);
                 } elseif ($user->verifyPassword($password) && $user->isActive() && $_SESSION[self::UA_ATTEMPTS] < $this->maxLoginAttempts + 1) {
-                    if (empty($csrfToken) || hash_equals($_SESSION[self::UA_CSRF], $csrfToken)) {
-                        // Prevent session fixation: issue a fresh session id on
-                        // privilege change (successful authentication).
-                        if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
-                            session_regenerate_id(true);
-                        }
-                        $this->setSessionInfo($user, 0);
-                        $this->markAuthenticated($user);
-                        $this->throttle->reset($throttleKey);
-                        $result = true;
+                    // Prevent session fixation: issue a fresh session id on
+                    // privilege change (successful authentication).
+                    if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
+                        session_regenerate_id(true);
                     }
+                    $this->setSessionInfo($user, 0);
+                    $this->markAuthenticated($user);
+                    $this->throttle->reset($throttleKey);
+                    $result = true;
                 }
             }
         }
@@ -211,16 +218,18 @@ class SessionAuth
     // passkey's user gets the same session a password login opens. A failure
     // logs the session out and answers 401 like login() does, but neither
     // counts against the password attempt limit nor is throttled: there is no
-    // secret to guess (see PasskeyAuth).
-    public function loginWithPasskey(PasskeyAuth $passkeyAuth, string $response, ?string $csrfToken = null): bool
+    // secret to guess (see PasskeyAuth). Treats the CSRF token as login() does.
+    public function loginWithPasskey(PasskeyAuth $passkeyAuth, string $response, ?string $csrfToken): bool
     {
+        if (!$this->isValidCsrfToken($csrfToken)) {
+            http_response_code(403);
+            return false;
+        }
         $user = null;
-        if (empty($csrfToken) || hash_equals($_SESSION[self::UA_CSRF], $csrfToken)) {
-            try {
-                $user = $passkeyAuth->authenticate($response);
-            } catch (Exception $e) {
-                error_log('Passkey login failed: ' . $e->getMessage());
-            }
+        try {
+            $user = $passkeyAuth->authenticate($response);
+        } catch (Exception $e) {
+            error_log('Passkey login failed: ' . $e->getMessage());
         }
         if ($user === null) {
             $this->setSessionInfo(null, $_SESSION[self::UA_ATTEMPTS]);
@@ -238,9 +247,14 @@ class SessionAuth
     // Re-checks the signed-in user's password without changing the session, so
     // a sensitive action can demand proof that whoever holds the session still
     // knows it. Shares login()'s lockout for that user name; answers 401 (429
-    // when locked out) on failure but leaves the user signed in.
-    public function confirmPassword(string $password, ?string $csrfToken = null): bool
+    // when locked out) on failure but leaves the user signed in. Treats the CSRF
+    // token as login() does.
+    public function confirmPassword(string $password, ?string $csrfToken): bool
     {
+        if (!$this->isValidCsrfToken($csrfToken)) {
+            http_response_code(403);
+            return false;
+        }
         $user = $this->getLoggedInUser();
         if ($user === null || !$user->isActive()) {
             http_response_code(401);
@@ -251,7 +265,7 @@ class SessionAuth
             http_response_code(429);
             return false;
         }
-        if ((empty($csrfToken) || hash_equals($_SESSION[self::UA_CSRF], $csrfToken)) && $user->verifyPassword($password)) {
+        if ($user->verifyPassword($password)) {
             $this->throttle->reset($throttleKey);
             $this->markAuthenticated($user);
             return true;
@@ -278,11 +292,18 @@ class SessionAuth
         $_SESSION[self::UA_AUTHENTICATED] = ['userId' => $user->getId(), 'time' => time()];
     }
 
-    // Exposes the per-session CSRF token so a login form can echo it back and
-    // exercise the CSRF check in login().
+    // The session's CSRF token, for the page to send back with every request
+    // that changes something: to login() and the like as an argument, to the
+    // SCIM API in the X-CSRF-Token header.
     public function getCsrfToken(): string
     {
         return $_SESSION[self::UA_CSRF] ?? '';
+    }
+
+    // For the host's own routes that act on the session.
+    public function isValidCsrfToken(?string $csrfToken): bool
+    {
+        return $this->getCsrfToken() !== '' && hash_equals($this->getCsrfToken(), (string) $csrfToken);
     }
 
     public function isLoggedIn(): bool
@@ -314,16 +335,6 @@ class SessionAuth
         $this->setHeader('Content-Type', 'application/json');
         echo json_encode($this->getLoginInfo());
         exit();
-    }
-
-    public function setCsrfTokenHeader(): void
-    {
-        if (!array_key_exists(self::HTTP_X_CSRF_TOKEN, $_SESSION)) {
-            $_SESSION[self::HTTP_X_CSRF_TOKEN] = bin2hex(random_bytes(32));
-        }
-        if (array_key_exists(self::HTTP_X_CSRF_TOKEN, $_SERVER) && $_SERVER[self::HTTP_X_CSRF_TOKEN] === 'fetch') {
-            $this->setHeader(self::HTTP_X_CSRF_TOKEN, $_SESSION[self::HTTP_X_CSRF_TOKEN]);
-        }
     }
 
     public function logout(): void

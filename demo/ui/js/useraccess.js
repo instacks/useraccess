@@ -31,6 +31,16 @@ document.addEventListener("DOMContentLoaded", function () {
         // Set from /auth/session: false when the server lacks webauthn-lib.
         passkeysEnabled = false;
 
+        // The headers of every request that changes something. The server
+        // refuses one that does not carry the session's CSRF token.
+        changeHeaders() {
+            return {
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+                "X-CSRF-Token": this.csrfToken
+            };
+        }
+
         // Show the login view and hide the app. Binds the login form once.
         showLogin = function () {
             document.getElementById("appView").classList.add("d-none");
@@ -80,13 +90,12 @@ document.addEventListener("DOMContentLoaded", function () {
             const formData = new FormData(form);
             const body = JSON.stringify({
                 userName: formData.get("userName"),
-                password: formData.get("password"),
-                csrfToken: this.csrfToken
+                password: formData.get("password")
             });
             try {
                 const response = await fetch("../api/auth/login", {
                     method: "POST",
-                    headers: { "Accept": "application/json", "Content-Type": "application/json" },
+                    headers: this.changeHeaders(),
                     body: body
                 });
                 const data = await response.json();
@@ -110,7 +119,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
         logout = async function () {
             try {
-                await fetch("../api/auth/logout", { method: "POST", headers: { "Accept": "application/json" } });
+                await fetch("../api/auth/logout", { method: "POST", headers: this.changeHeaders() });
             } catch (error) {
                 console.error("Error during sign out:", error);
             }
@@ -140,7 +149,7 @@ document.addEventListener("DOMContentLoaded", function () {
             try {
                 const optionsResponse = await fetch("../api/auth/passkey/login/options", {
                     method: "POST",
-                    headers: { "Accept": "application/json" }
+                    headers: this.changeHeaders()
                 });
                 if (!optionsResponse.ok) {
                     throw new Error("The server did not start a passkey sign in.");
@@ -150,10 +159,9 @@ document.addEventListener("DOMContentLoaded", function () {
                 });
                 const response = await fetch("../api/auth/passkey/login", {
                     method: "POST",
-                    headers: { "Accept": "application/json", "Content-Type": "application/json" },
+                    headers: this.changeHeaders(),
                     body: JSON.stringify({
-                        credential: UserAccess.credentialToJSON(credential),
-                        csrfToken: this.csrfToken
+                        credential: UserAccess.credentialToJSON(credential)
                     })
                 });
                 const data = await response.json();
@@ -250,8 +258,8 @@ document.addEventListener("DOMContentLoaded", function () {
                 if (this.passkeyReauthPassword.value !== "") {
                     const confirmResponse = await fetch("../api/auth/confirm-password", {
                         method: "POST",
-                        headers: { "Accept": "application/json", "Content-Type": "application/json" },
-                        body: JSON.stringify({ password: this.passkeyReauthPassword.value, csrfToken: this.csrfToken })
+                        headers: this.changeHeaders(),
+                        body: JSON.stringify({ password: this.passkeyReauthPassword.value })
                     });
                     this.passkeyReauthPassword.value = "";
                     if (!confirmResponse.ok) {
@@ -263,7 +271,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 }
                 const optionsResponse = await fetch("../api/auth/passkey/register/options", {
                     method: "POST",
-                    headers: { "Accept": "application/json" }
+                    headers: this.changeHeaders()
                 });
                 const options = await optionsResponse.json();
                 if (!optionsResponse.ok) {
@@ -277,7 +285,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 const credential = await navigator.credentials.create({ publicKey: UserAccess.toCreationOptions(options) });
                 const response = await fetch("../api/auth/passkey/register", {
                     method: "POST",
-                    headers: { "Accept": "application/json", "Content-Type": "application/json" },
+                    headers: this.changeHeaders(),
                     body: JSON.stringify({
                         credential: UserAccess.credentialToJSON(credential),
                         name: new FormData(this.addPasskeyForm).get("name")
@@ -351,7 +359,7 @@ document.addEventListener("DOMContentLoaded", function () {
             }
             this.clearError(modalElement);
             try {
-                const response = await fetch(url, { method: "DELETE", headers: { "Accept": "application/json" } });
+                const response = await fetch(url, { method: "DELETE", headers: this.changeHeaders() });
                 if (response.status !== 204) {
                     const data = await response.json();
                     this.showError(modalElement, data.detail || "Could not remove the passkey.");
@@ -771,10 +779,7 @@ document.addEventListener("DOMContentLoaded", function () {
             var data = JSON.stringify(data);
             fetch("../api/scim/users", {
                 method: "POST",
-                headers: {
-                    "Accept": "application/json",
-                    "Content-Type": "application/json"
-                },
+                headers: this.changeHeaders(),
                 body: data
             }).then(response => response.json()
             ).then(data => {
@@ -822,10 +827,7 @@ document.addEventListener("DOMContentLoaded", function () {
             var data = JSON.stringify(data);
             fetch("../api/scim/users/" + formData.get("id"), {
                 method: "PUT",
-                headers: {
-                    "Accept": "application/json",
-                    "Content-Type": "application/json"
-                },
+                headers: this.changeHeaders(),
                 body: data
             }).then(response => response.json()
             ).then(data => {
@@ -847,10 +849,7 @@ document.addEventListener("DOMContentLoaded", function () {
             const formData = new FormData(this.deleteUserForm);
             fetch("../api/scim/users/" + formData.get("id"), {
                 method: "DELETE",
-                headers: {
-                    "Accept": "application/json",
-                    "Content-Type": "application/json"
-                }
+                headers: this.changeHeaders()
             })
                 .then(response => {
                     if (response.status == 204) {
@@ -888,10 +887,7 @@ document.addEventListener("DOMContentLoaded", function () {
             var data = JSON.stringify(data);
             fetch("../api/scim/groups", {
                 method: "POST",
-                headers: {
-                    "Accept": "application/json",
-                    "Content-Type": "application/json"
-                },
+                headers: this.changeHeaders(),
                 body: data
             }).then(response => response.json()
             ).then(data => {
@@ -929,10 +925,7 @@ document.addEventListener("DOMContentLoaded", function () {
             var data = JSON.stringify(data);
             fetch("../api/scim/groups/" + formData.get("id"), {
                 method: "PUT",
-                headers: {
-                    "Accept": "application/json",
-                    "Content-Type": "application/json"
-                },
+                headers: this.changeHeaders(),
                 body: data
             }).then(response => response.json()
             ).then(data => {
@@ -954,10 +947,7 @@ document.addEventListener("DOMContentLoaded", function () {
             const formData = new FormData(this.deleteGroupForm);
             fetch("../api/scim/groups/" + formData.get("id"), {
                 method: "DELETE",
-                headers: {
-                    "Accept": "application/json",
-                    "Content-Type": "application/json"
-                }
+                headers: this.changeHeaders()
             })
                 .then(response => {
                     if (response.status == 204) {

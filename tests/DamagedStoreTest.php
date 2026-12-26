@@ -98,7 +98,7 @@ class DamagedStoreTest extends TestCase
             $this->assertCount(1, $this->users->readAll(), $case);
             $this->assertSame($id, $this->users->read('userName', 'someone')->getId(), $case);
             $this->assertFalse($this->users->exists('id', self::BROKEN), $case);
-            $this->assertTrue($auth->login('someone', 'password'), $case);
+            $this->assertTrue($auth->login('someone', 'password', $auth->getCsrfToken()), $case);
             $auth->logout();
         }
     }

@@ -138,6 +138,13 @@ class SCIM
             if (!$this->loggedInUser->isAdmin()) {
                 $this->throwError(403, 'Forbidden');
             }
+            // A browser attaches the session cookie by itself, also to a request
+            // another site makes, so a change needs the token only our own page
+            // knows. Basic and Bearer credentials are put there by the client.
+            if ($method === 'session' && !in_array($_SERVER['REQUEST_METHOD'] ?? '', ['GET', 'HEAD', 'OPTIONS'], true)
+                && !$this->sessionAuth->isValidCsrfToken($_SERVER[SessionAuth::HTTP_X_CSRF_TOKEN] ?? null)) {
+                $this->throwError(403, 'The X-CSRF-Token header is missing or does not match the session.');
+            }
             $this->auditActor = $this->loggedInUser->getUserName();
             $this->auditActorType = $method;
         } elseif ($this->bearerAuth->authenticate()) {

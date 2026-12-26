@@ -36,7 +36,7 @@ class SessionAuthTest extends TestCase
         // A low attempt limit keeps the lockout test short.
         self::resetSessionAuth();
         $this->sessionAuth = SessionAuth::getInstance($this->userProvider, $groupProvider, self::MAX_LOGIN_ATTEMPTS);
-        $this->sessionAuth->login('confirmuser', 'password');
+        $this->sessionAuth->login('confirmuser', 'password', $this->sessionAuth->getCsrfToken());
     }
 
     protected function tearDown(): void
@@ -166,7 +166,7 @@ class SessionAuthTest extends TestCase
     {
         $_SESSION[SessionAuth::UA_AUTHENTICATED]['time'] = time() - 600;
 
-        $this->assertFalse($this->sessionAuth->confirmPassword('wrong-password'));
+        $this->assertFalse($this->sessionAuth->confirmPassword('wrong-password', $this->sessionAuth->getCsrfToken()));
         $this->assertTrue($this->sessionAuth->isLoggedIn());
         $this->assertFalse(SessionAuth::isRecentlyAuthenticated($this->user, 60));
     }
@@ -180,18 +180,18 @@ class SessionAuthTest extends TestCase
     {
         $this->sessionAuth->logout();
 
-        $this->assertFalse($this->sessionAuth->confirmPassword('password'));
+        $this->assertFalse($this->sessionAuth->confirmPassword('password', $this->sessionAuth->getCsrfToken()));
     }
 
     public function testConfirmPasswordSharesTheLoginLockout(): void
     {
         for ($i = 0; $i < self::MAX_LOGIN_ATTEMPTS; $i++) {
-            $this->sessionAuth->confirmPassword('wrong-password');
+            $this->sessionAuth->confirmPassword('wrong-password', $this->sessionAuth->getCsrfToken());
         }
 
         // Locked out: even the right password is refused, so confirmPassword()
         // cannot be used to guess around login()'s limit.
-        $this->assertFalse($this->sessionAuth->confirmPassword('password'));
+        $this->assertFalse($this->sessionAuth->confirmPassword('password', $this->sessionAuth->getCsrfToken()));
         $this->assertSame(429, http_response_code());
     }
 

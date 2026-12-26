@@ -145,9 +145,9 @@ class UserProviderTest extends TestCase
         // $_SERVER[SessionAuth::HTTP_X_CSRF_TOKEN] = 'fetch';
         $sessionAuth = SessionAuth::getInstance($userProvider, $groupProvider);
         $this->assertNotEmpty($_SESSION[SessionAuth::UA_CSRF]);
-        $this->assertFalse($sessionAuth->login('userid1', 'password1_xxx'));
-        $this->assertFalse($sessionAuth->login('xxxxx', 'password1_xxx'));
-        $this->assertFalse($sessionAuth->login('userid1.xxx@test.com', 'password1_update'));
+        $this->assertFalse($sessionAuth->login('userid1', 'password1_xxx', $sessionAuth->getCsrfToken()));
+        $this->assertFalse($sessionAuth->login('xxxxx', 'password1_xxx', $sessionAuth->getCsrfToken()));
+        $this->assertFalse($sessionAuth->login('userid1.xxx@test.com', 'password1_update', $sessionAuth->getCsrfToken()));
         $this->assertFalse($sessionAuth->isLoggedIn());
         $this->assertEquals($_SESSION[SessionAuth::UA_ATTEMPTS], 3);
         $this->assertFalse($_SESSION[SessionAuth::UA_AUTH]);

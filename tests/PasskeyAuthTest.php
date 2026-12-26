@@ -49,7 +49,7 @@ class PasskeyAuthTest extends TestCase
         // in with the password, through a SessionAuth built on these providers.
         self::resetSessionAuth();
         $this->sessionAuth = SessionAuth::getInstance($this->userProvider, $this->groupProvider);
-        $this->sessionAuth->login('passkeyuser', 'password');
+        $this->sessionAuth->login('passkeyuser', 'password', $this->sessionAuth->getCsrfToken());
     }
 
     protected function tearDown(): void
@@ -516,7 +516,7 @@ class PasskeyAuthTest extends TestCase
     {
         self::ageAuthentication(PasskeyAuth::DEFAULT_REAUTHENTICATION_WINDOW);
 
-        $this->assertTrue($this->sessionAuth->confirmPassword('password'));
+        $this->assertTrue($this->sessionAuth->confirmPassword('password', $this->sessionAuth->getCsrfToken()));
         $options = $this->passkeyAuth->getRegistrationOptions($this->user);
         $this->assertSame(self::RP_ID, $options['rp']['id']);
     }
@@ -525,7 +525,7 @@ class PasskeyAuthTest extends TestCase
     {
         $credential = $this->registerPasskey();
         $this->sessionAuth->logout();
-        $this->sessionAuth->loginWithPasskey($this->passkeyAuth, $this->signAssertion($this->passkeyAuth->getLoginOptions(), $credential));
+        $this->sessionAuth->loginWithPasskey($this->passkeyAuth, $this->signAssertion($this->passkeyAuth->getLoginOptions(), $credential), $this->sessionAuth->getCsrfToken());
 
         $options = $this->passkeyAuth->getRegistrationOptions($this->user);
         $this->assertCount(1, $options['excludeCredentials']);
@@ -547,7 +547,7 @@ class PasskeyAuthTest extends TestCase
         $credential = $this->registerPasskey();
         $assertion = $this->signAssertion($this->passkeyAuth->getLoginOptions(), $credential, 1, 'https://evil.example');
 
-        $this->assertFalse($this->sessionAuth->loginWithPasskey($this->passkeyAuth, $assertion));
+        $this->assertFalse($this->sessionAuth->loginWithPasskey($this->passkeyAuth, $assertion, $this->sessionAuth->getCsrfToken()));
         $this->assertFalse($this->sessionAuth->isLoggedIn());
     }
 

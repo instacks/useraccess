@@ -156,8 +156,13 @@ function readJsonBody(): array
     return is_array($body) ? $body : [];
 }
 
-// GET /auth/session — report login state and hand out the CSRF token the login
-// form must echo back.
+function stringField(array $body, string $name): string
+{
+    return is_string($body[$name] ?? null) ? $body[$name] : '';
+}
+
+// GET /auth/session — report login state and hand out the CSRF token the UI has
+// to send with every change.
 if ($path === '/auth/session' && $method === 'GET') {
     $loggedIn = $sessionAuth->isLoggedIn();
     $user = $loggedIn ? $sessionAuth->getLoggedInUser() : null;
@@ -172,16 +177,20 @@ if ($path === '/auth/session' && $method === 'GET') {
     ));
 }
 
-// POST /auth/login — { userName, password, csrfToken }
+// The browser sends the session cookie with every request, whoever caused it, so
+// everything below that changes something also needs the session's CSRF token.
+// The SCIM router checks the same header for the requests it handles.
+$csrfToken = $_SERVER[SessionAuth::HTTP_X_CSRF_TOKEN] ?? null;
+if (!in_array($method, ['GET', 'HEAD'], true) && preg_match('#^/(auth|admin)/#', $path) && !$sessionAuth->isValidCsrfToken($csrfToken)) {
+    sendJson(['detail' => 'The session has expired. Reload the page and try again.'], 403);
+}
+
+// POST /auth/login — { userName, password }
 if ($path === '/auth/login' && $method === 'POST') {
-    $body = json_decode(file_get_contents('php://input'), true);
-    $body = is_array($body) ? $body : array();
-    $userName = $body['userName'] ?? '';
-    $password = $body['password'] ?? '';
-    $csrfToken = $body['csrfToken'] ?? null;
-    $ok = $sessionAuth->login($userName, $password, $csrfToken);
-    if (!$ok) {
-        sendJson(array('loggedIn' => false, 'detail' => 'Invalid credentials.'), 401);
+    $body = readJsonBody();
+    if (!$sessionAuth->login(stringField($body, 'userName'), stringField($body, 'password'), $csrfToken)) {
+        $locked = http_response_code() === 429;
+        sendJson(['loggedIn' => false, 'detail' => $locked ? 'Too many attempts. Try again later.' : 'Invalid credentials.'], $locked ? 429 : 401);
     }
     sendLoginResult($sessionAuth);
 }
@@ -192,12 +201,12 @@ if ($path === '/auth/logout' && $method === 'POST') {
     sendJson(array('loggedIn' => false));
 }
 
-// POST /auth/confirm-password — { password, csrfToken }. Re-proves who holds
+// POST /auth/confirm-password — { password }. Re-proves who holds
 // the session; adding a passkey requires that to be recent.
 if ($path === '/auth/confirm-password' && $method === 'POST') {
     requireSessionUser($sessionAuth);
     $body = readJsonBody();
-    if (!$sessionAuth->confirmPassword((string) ($body['password'] ?? ''), $body['csrfToken'] ?? null)) {
+    if (!$sessionAuth->confirmPassword(stringField($body, 'password'), $csrfToken)) {
         $status = http_response_code() === 429 ? 429 : 401;
         sendJson(['confirmed' => false, 'detail' => $status === 429 ? 'Too many attempts. Try again later.' : 'That password is not correct.'], $status);
     }
@@ -216,12 +225,12 @@ if ($path === '/auth/passkey/login/options' && $method === 'POST') {
     sendJson(passkeyAuth()->getLoginOptions());
 }
 
-// POST /auth/passkey/login — { credential, csrfToken }, where credential is
-// the PublicKeyCredential navigator.credentials.get() returned, as JSON.
+// POST /auth/passkey/login — { credential }, where credential is the
+// PublicKeyCredential navigator.credentials.get() returned, as JSON.
 if ($path === '/auth/passkey/login' && $method === 'POST') {
     $body = readJsonBody();
     $credential = json_encode($body['credential'] ?? null);
-    if (!$sessionAuth->loginWithPasskey(passkeyAuth(), $credential, $body['csrfToken'] ?? null)) {
+    if (!$sessionAuth->loginWithPasskey(passkeyAuth(), $credential, $csrfToken)) {
         sendJson(['loggedIn' => false, 'detail' => 'The passkey could not be verified.'], 401);
     }
     sendLoginResult($sessionAuth);
@@ -246,7 +255,7 @@ if ($path === '/auth/passkey/register' && $method === 'POST') {
     $user = requireSessionUser($sessionAuth);
     $body = readJsonBody();
     try {
-        $passkey = passkeyAuth()->register($user, json_encode($body['credential'] ?? null), (string) ($body['name'] ?? ''));
+        $passkey = passkeyAuth()->register($user, json_encode($body['credential'] ?? null), stringField($body, 'name'));
     } catch (Exception $e) {
         sendPasskeyError($e);
     }
