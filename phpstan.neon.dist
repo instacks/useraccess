@@ -1,0 +1,7 @@
+parameters:
+    # The strictest level, without a baseline or ignored errors. Data from outside
+    # (a request, the session, a stored file) gets its type where it comes in:
+    # see Sanitizer::require*(), Utils::getServerVariable() and StoredDocument.
+    level: max
+    paths:
+        - src
