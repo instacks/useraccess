@@ -142,4 +142,39 @@ class UtilsTest extends TestCase
         $this->assertSame('/login.php?ref=%2F', Utils::withReference('/login.php', 'http://other.example/'));
     }
 
+    // Whether a request with these server variables counts as HTTPS.
+    private static function isHttps(array $server): bool
+    {
+        $backup = $_SERVER;
+        $_SERVER = $server;
+        try {
+            return Utils::isHttps();
+        } finally {
+            $_SERVER = $backup;
+        }
+    }
+
+    public function testHttpsIsWhatTheServerSaysNotTheClient(): void
+    {
+        $this->assertTrue(self::isHttps(['HTTPS' => 'on']));
+        $this->assertFalse(self::isHttps(['HTTPS' => 'off']));
+        $this->assertFalse(self::isHttps([]));
+        $this->assertFalse(self::isHttps(['HTTP_X_FORWARDED_PROTO' => 'https']));
+        $this->assertFalse(self::isHttps(['HTTP_X_FORWARDED_SSL' => 'on']));
+        // Some servers take the port from the Host header.
+        $this->assertFalse(self::isHttps(['SERVER_PORT' => '443']));
+    }
+
+    public function testForwardedHeadersCountOnceTheHostTrustsItsProxy(): void
+    {
+        Utils::setTrustForwardedHeaders(true);
+        try {
+            $this->assertTrue(self::isHttps(['HTTP_X_FORWARDED_PROTO' => 'https']));
+            $this->assertTrue(self::isHttps(['HTTP_X_FORWARDED_SSL' => 'on']));
+            $this->assertFalse(self::isHttps(['HTTP_X_FORWARDED_PROTO' => 'http']));
+        } finally {
+            Utils::setTrustForwardedHeaders(false);
+        }
+    }
+
 }

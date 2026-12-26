@@ -9,6 +9,8 @@ class Utils
     public const ACCESS_STATUS_LOGGED_IN_MEMBER_OF_GROUP = 'logged_in_member_of_group';
     public const ACCESS_STATUS_LOGGED_IN_NOT_MEMBER_OF_GROUP = 'logged_in_not_member_of_group';
 
+    private static bool $trustForwardedHeaders = false;
+
     public static function isContentVisible(SessionAuth $sessionAuth, string $userStatus, string $loggedInMemberOfGroup, string $loggedInNotMemberOfGroup): bool
     {
         if ($userStatus === Utils::ACCESS_STATUS_EVERYONE) {
@@ -160,31 +162,26 @@ class Utils
         return $decoded === false ? null : $decoded;
     }
 
-    // Determines whether the current request is being served over HTTPS.
-    // Honors the standard reverse-proxy / load-balancer forwarding headers
-    // (`X-Forwarded-Proto`, `X-Forwarded-SSL`) in addition to the direct
-    // `HTTPS` server variable, so the secure cookie flag and generated
-    // location URLs stay correct behind a TLS-terminating proxy.
-    //
-    // NOTE: the forwarding headers are only trustworthy when the app sits
-    // behind a proxy you control that sets/strips them. Erring towards
-    // "https" here is the safe direction: it can only add the `Secure`
-    // cookie flag and produce https:// URLs, never weaken them.
+    // Says that this application is only reachable through a proxy that sets
+    // X-Forwarded-Proto or X-Forwarded-SSL itself and drops what the client sent.
+    // Off by default, because anyone can send these headers to a server that is
+    // reachable directly and so pass for HTTPS. Call it before anything else.
+    public static function setTrustForwardedHeaders(bool $trust): void
+    {
+        self::$trustForwardedHeaders = $trust;
+    }
+
+    // Whether the client talks HTTPS, to this server or to a trusted proxy in
+    // front of it. Decides about the secure cookie flag, the generated location
+    // URLs and SCIM::setHttpsPolicy().
     public static function isHttps(): bool
     {
-        if (!empty($_SERVER['HTTPS']) && strtolower($_SERVER['HTTPS']) !== 'off') {
+        $https = strtolower($_SERVER['HTTPS'] ?? '');
+        if ($https !== '' && $https !== 'off') {
             return true;
         }
-        if (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower($_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https') {
-            return true;
-        }
-        if (isset($_SERVER['HTTP_X_FORWARDED_SSL']) && strtolower($_SERVER['HTTP_X_FORWARDED_SSL']) === 'on') {
-            return true;
-        }
-        if (isset($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443) {
-            return true;
-        }
-        return false;
+        return self::$trustForwardedHeaders
+            && (strtolower($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' || strtolower($_SERVER['HTTP_X_FORWARDED_SSL'] ?? '') === 'on');
     }
 
     // Best-effort defense-in-depth for flat-file data directories: drops a
