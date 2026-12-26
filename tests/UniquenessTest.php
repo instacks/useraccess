@@ -1,10 +1,10 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
-use VoltCMS\UserAccess\Group;
-use VoltCMS\UserAccess\GroupProvider;
-use VoltCMS\UserAccess\User;
-use VoltCMS\UserAccess\UserProvider;
+use InStacks\UserAccess\Group;
+use InStacks\UserAccess\GroupProvider;
+use InStacks\UserAccess\User;
+use InStacks\UserAccess\UserProvider;
 
 // Names and e-mail addresses identify an account, so the providers keep them
 // unique on update as well as on create.

@@ -1,6 +1,6 @@
 <?php
 
-namespace VoltCMS\UserAccess;
+namespace InStacks\UserAccess;
 
 // Process-wide advisory write mutex for the flat-file store.
 //

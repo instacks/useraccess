@@ -1,5 +1,5 @@
 {
-    "name": "voltcms/useraccess",
+    "name": "instacks/useraccess",
     "description": "UserAccess",
     "keywords": ["php"],
     "version": "3.0.0",
@@ -30,7 +30,7 @@
     },
     "autoload": {
         "psr-4": {
-            "VoltCMS\\UserAccess\\": "src/"
+            "InStacks\\UserAccess\\": "src/"
         }
     },
     "scripts": {

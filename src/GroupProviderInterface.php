@@ -1,6 +1,6 @@
 <?php
 
-namespace VoltCMS\UserAccess;
+namespace InStacks\UserAccess;
 
 interface GroupProviderInterface
 {

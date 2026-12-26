@@ -1,8 +1,8 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
-use VoltCMS\UserAccess\Sanitizer;
-use VoltCMS\UserAccess\User;
+use InStacks\UserAccess\Sanitizer;
+use InStacks\UserAccess\User;
 
 class SanitizerTest extends TestCase
 {

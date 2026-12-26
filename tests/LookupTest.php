@@ -1,13 +1,13 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
-use VoltCMS\UserAccess\Group;
-use VoltCMS\UserAccess\GroupProvider;
-use VoltCMS\UserAccess\HeaderAuth;
-use VoltCMS\UserAccess\LoginThrottle;
-use VoltCMS\UserAccess\SessionAuth;
-use VoltCMS\UserAccess\User;
-use VoltCMS\UserAccess\UserProvider;
+use InStacks\UserAccess\Group;
+use InStacks\UserAccess\GroupProvider;
+use InStacks\UserAccess\HeaderAuth;
+use InStacks\UserAccess\LoginThrottle;
+use InStacks\UserAccess\SessionAuth;
+use InStacks\UserAccess\User;
+use InStacks\UserAccess\UserProvider;
 
 // A lookup finds the entry it names and nothing else, and every spelling of an
 // account counts toward the same lockout.

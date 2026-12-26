@@ -1,6 +1,6 @@
 <?php
 
-namespace VoltCMS\UserAccess;
+namespace InStacks\UserAccess;
 
 // Append-only audit log for administrative actions (who created / modified /
 // deleted whom) and sign-ins. Entries are written as JSON Lines (one JSON object per line)

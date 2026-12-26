@@ -1,8 +1,8 @@
 <?php
 
 use \PHPUnit\Framework\TestCase;
-use \VoltCMS\UserAccess\Utils;
-use \VoltCMS\UserAccess\SessionAuth;
+use \InStacks\UserAccess\Utils;
+use \InStacks\UserAccess\SessionAuth;
 
 class UtilsTest extends TestCase
 {

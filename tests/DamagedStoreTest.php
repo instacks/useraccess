@@ -1,13 +1,13 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
-use VoltCMS\UserAccess\Group;
-use VoltCMS\UserAccess\GroupProvider;
-use VoltCMS\UserAccess\Passkey;
-use VoltCMS\UserAccess\PasskeyProvider;
-use VoltCMS\UserAccess\SessionAuth;
-use VoltCMS\UserAccess\User;
-use VoltCMS\UserAccess\UserProvider;
+use InStacks\UserAccess\Group;
+use InStacks\UserAccess\GroupProvider;
+use InStacks\UserAccess\Passkey;
+use InStacks\UserAccess\PasskeyProvider;
+use InStacks\UserAccess\SessionAuth;
+use InStacks\UserAccess\User;
+use InStacks\UserAccess\UserProvider;
 
 // One file that cannot be read must not take every other account with it.
 class DamagedStoreTest extends TestCase

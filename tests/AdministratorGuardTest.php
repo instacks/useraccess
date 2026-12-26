@@ -1,15 +1,15 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
-use VoltCMS\UserAccess\Group;
-use VoltCMS\UserAccess\GroupProvider;
-use VoltCMS\UserAccess\GroupProviderInterface;
-use VoltCMS\UserAccess\SCIM;
-use VoltCMS\UserAccess\SCIMException;
-use VoltCMS\UserAccess\SessionAuth;
-use VoltCMS\UserAccess\User;
-use VoltCMS\UserAccess\UserProvider;
-use VoltCMS\UserAccess\UserProviderInterface;
+use InStacks\UserAccess\Group;
+use InStacks\UserAccess\GroupProvider;
+use InStacks\UserAccess\GroupProviderInterface;
+use InStacks\UserAccess\SCIM;
+use InStacks\UserAccess\SCIMException;
+use InStacks\UserAccess\SessionAuth;
+use InStacks\UserAccess\User;
+use InStacks\UserAccess\UserProvider;
+use InStacks\UserAccess\UserProviderInterface;
 
 // The Administrators group decides who may manage accounts, so it keeps its
 // name, and at least one member who can sign in.

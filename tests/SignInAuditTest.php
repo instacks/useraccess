@@ -1,13 +1,13 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
-use VoltCMS\UserAccess\AuditLog;
-use VoltCMS\UserAccess\GroupProvider;
-use VoltCMS\UserAccess\LoginThrottle;
-use VoltCMS\UserAccess\SCIM;
-use VoltCMS\UserAccess\SessionAuth;
-use VoltCMS\UserAccess\User;
-use VoltCMS\UserAccess\UserProvider;
+use InStacks\UserAccess\AuditLog;
+use InStacks\UserAccess\GroupProvider;
+use InStacks\UserAccess\LoginThrottle;
+use InStacks\UserAccess\SCIM;
+use InStacks\UserAccess\SessionAuth;
+use InStacks\UserAccess\User;
+use InStacks\UserAccess\UserProvider;
 
 class SignInAuditTest extends TestCase
 {

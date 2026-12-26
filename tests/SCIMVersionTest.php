@@ -1,13 +1,13 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
-use VoltCMS\UserAccess\Group;
-use VoltCMS\UserAccess\GroupProvider;
-use VoltCMS\UserAccess\SCIM;
-use VoltCMS\UserAccess\SCIMException;
-use VoltCMS\UserAccess\SessionAuth;
-use VoltCMS\UserAccess\User;
-use VoltCMS\UserAccess\UserProvider;
+use InStacks\UserAccess\Group;
+use InStacks\UserAccess\GroupProvider;
+use InStacks\UserAccess\SCIM;
+use InStacks\UserAccess\SCIMException;
+use InStacks\UserAccess\SessionAuth;
+use InStacks\UserAccess\User;
+use InStacks\UserAccess\UserProvider;
 
 // ServiceProviderConfig announces entity tags, so the preconditions built on
 // them have to work. This goes through the real providers, as the version of an

@@ -1,14 +1,14 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
-use VoltCMS\UserAccess\Group;
-use VoltCMS\UserAccess\GroupProviderInterface;
-use VoltCMS\UserAccess\SCIM;
-use VoltCMS\UserAccess\SCIMException;
-use VoltCMS\UserAccess\SessionAuth;
-use VoltCMS\UserAccess\User;
-use VoltCMS\UserAccess\UserProvider;
-use VoltCMS\UserAccess\UserProviderInterface;
+use InStacks\UserAccess\Group;
+use InStacks\UserAccess\GroupProviderInterface;
+use InStacks\UserAccess\SCIM;
+use InStacks\UserAccess\SCIMException;
+use InStacks\UserAccess\SessionAuth;
+use InStacks\UserAccess\User;
+use InStacks\UserAccess\UserProvider;
+use InStacks\UserAccess\UserProviderInterface;
 
 // Which PATCH paths are understood, and what each of them changes.
 class SCIMPatchTest extends TestCase

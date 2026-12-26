@@ -1,7 +1,7 @@
 <?php
 
 use \PHPUnit\Framework\TestCase;
-use \VoltCMS\UserAccess\AuditLog;
+use \InStacks\UserAccess\AuditLog;
 
 class AuditLogTest extends TestCase
 {

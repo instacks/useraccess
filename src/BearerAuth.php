@@ -1,6 +1,6 @@
 <?php
 
-namespace VoltCMS\UserAccess;
+namespace InStacks\UserAccess;
 
 // Stateless OAuth 2.0 Bearer-token authentication for the SCIM API.
 //

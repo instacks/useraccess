@@ -2,11 +2,11 @@
 
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
-use VoltCMS\UserAccess\GroupProvider;
-use VoltCMS\UserAccess\SCIM;
-use VoltCMS\UserAccess\SessionAuth;
-use VoltCMS\UserAccess\User;
-use VoltCMS\UserAccess\UserProvider;
+use InStacks\UserAccess\GroupProvider;
+use InStacks\UserAccess\SCIM;
+use InStacks\UserAccess\SessionAuth;
+use InStacks\UserAccess\User;
+use InStacks\UserAccess\UserProvider;
 
 // When a session ends, and when it gets a new id or token.
 class SessionLifetimeTest extends TestCase

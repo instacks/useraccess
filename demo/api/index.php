@@ -2,15 +2,15 @@
 
 require '../../vendor/autoload.php';
 
-use VoltCMS\UserAccess\Group;
-use \VoltCMS\UserAccess\User;
-use \VoltCMS\UserAccess\UserProvider;
-use \VoltCMS\UserAccess\GroupProvider;
-use \VoltCMS\UserAccess\SCIM;
-use \VoltCMS\UserAccess\SessionAuth;
-use VoltCMS\UserAccess\AuditLog;
-use VoltCMS\UserAccess\PasskeyAuth;
-use VoltCMS\UserAccess\PasskeyProvider;
+use InStacks\UserAccess\Group;
+use \InStacks\UserAccess\User;
+use \InStacks\UserAccess\UserProvider;
+use \InStacks\UserAccess\GroupProvider;
+use \InStacks\UserAccess\SCIM;
+use \InStacks\UserAccess\SessionAuth;
+use InStacks\UserAccess\AuditLog;
+use InStacks\UserAccess\PasskeyAuth;
+use InStacks\UserAccess\PasskeyProvider;
 
 $userProvider = UserProvider::getInstance(array('directory' => '../data/users'));
 $groupProvider = GroupProvider::getInstance(array('directory' => '../data/groups'));
@@ -24,7 +24,7 @@ if (!$userProvider->exists('userName', 'Administrator')){
     $user->setDisplayName('Admin Last');
     $user->setFamilyName('Last');
     $user->setGivenName('Admin');
-    $user->setEmail('Administrator@voltcms.com');
+    $user->setEmail('administrator@example.com');
     // DEMO ONLY: a hardcoded seed password so the demo has an admin to log in
     // as. Never ship hardcoded credentials in a real deployment.
     $user->setPassword('daze4726DKAU!!!!');

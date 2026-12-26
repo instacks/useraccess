@@ -1,11 +1,11 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
-use VoltCMS\UserAccess\GroupProvider;
-use VoltCMS\UserAccess\SCIM;
-use VoltCMS\UserAccess\SessionAuth;
-use VoltCMS\UserAccess\User;
-use VoltCMS\UserAccess\UserProvider;
+use InStacks\UserAccess\GroupProvider;
+use InStacks\UserAccess\SCIM;
+use InStacks\UserAccess\SessionAuth;
+use InStacks\UserAccess\User;
+use InStacks\UserAccess\UserProvider;
 
 // A browser sends the session cookie along with every request, so a change made
 // with nothing but the cookie needs the session's CSRF token as well.

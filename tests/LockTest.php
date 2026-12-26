@@ -1,9 +1,9 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
-use VoltCMS\UserAccess\Lock;
-use VoltCMS\UserAccess\User;
-use VoltCMS\UserAccess\UserProvider;
+use InStacks\UserAccess\Lock;
+use InStacks\UserAccess\User;
+use InStacks\UserAccess\UserProvider;
 
 class LockTest extends TestCase
 {

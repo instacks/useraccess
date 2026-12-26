@@ -2,7 +2,7 @@
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use VoltCMS\UserAccess\StoredDocument;
+use InStacks\UserAccess\StoredDocument;
 
 class StoredDocumentTest extends TestCase
 {

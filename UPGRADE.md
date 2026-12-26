@@ -7,12 +7,22 @@ session and some answers of the SCIM API changed. Nothing below has a compatibil
 
 ### In short
 
-1. Pass the CSRF token to `login()`, `loginWithPasskey()` and `confirmPassword()`, and send it as `X-CSRF-Token` with
+1. Require `instacks/useraccess` instead of `voltcms/useraccess`, and replace the namespace `VoltCMS\UserAccess` with
+   `InStacks\UserAccess`. See [Package and namespace](#package-and-namespace).
+2. Pass the CSRF token to `login()`, `loginWithPasskey()` and `confirmPassword()`, and send it as `X-CSRF-Token` with
    every changing SCIM request that relies on the session. Fetch it anew after signing in and out.
-2. Behind a proxy that terminates TLS, call `Utils::setTrustForwardedHeaders(true)`.
-3. Call `SessionAuth::renew()` after the signed-in user changed their own password.
-4. Everybody has to sign in once more after the update.
-5. Search your code for the names under [Removed](#removed) and [Changed signatures](#changed-signatures).
+3. Behind a proxy that terminates TLS, call `Utils::setTrustForwardedHeaders(true)`.
+4. Call `SessionAuth::renew()` after the signed-in user changed their own password.
+5. Everybody has to sign in once more after the update.
+6. Search your code for the names under [Removed](#removed) and [Changed signatures](#changed-signatures).
+
+### Package and namespace
+
+- The package is `instacks/useraccess`. Remove `voltcms/useraccess`, and its entry under `repositories` in your
+  `composer.json` if there is one, then run `composer require instacks/useraccess`.
+- The namespace is `InStacks\UserAccess`. The names of the classes are the same.
+- The store library is `instacks/filedb` 3 with the namespace `InStacks\FileDB`. Only code that uses it directly is
+  affected.
 
 ### Before you update
 

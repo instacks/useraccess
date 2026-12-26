@@ -1,8 +1,8 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
-use VoltCMS\UserAccess\User;
-use VoltCMS\UserAccess\UserProvider;
+use InStacks\UserAccess\User;
+use InStacks\UserAccess\UserProvider;
 
 // A stored file is replaced in one step, so a reader never sees half of one and
 // a write that fails leaves the old one as it was.

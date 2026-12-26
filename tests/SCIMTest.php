@@ -1,12 +1,12 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
-use VoltCMS\UserAccess\SCIM;
-use VoltCMS\UserAccess\UserProviderInterface;
-use VoltCMS\UserAccess\GroupProviderInterface;
-use VoltCMS\UserAccess\SessionAuth;
-use VoltCMS\UserAccess\Group;
-use VoltCMS\UserAccess\User;
+use InStacks\UserAccess\SCIM;
+use InStacks\UserAccess\UserProviderInterface;
+use InStacks\UserAccess\GroupProviderInterface;
+use InStacks\UserAccess\SessionAuth;
+use InStacks\UserAccess\Group;
+use InStacks\UserAccess\User;
 
 class SCIMTest extends TestCase
 {
@@ -61,7 +61,7 @@ class SCIMTest extends TestCase
     public function testCreateGroupWritesAuditEntry()
     {
         $dir = sys_get_temp_dir() . '/ua_scim_audit_' . uniqid();
-        $audit = new \VoltCMS\UserAccess\AuditLog($dir);
+        $audit = new \InStacks\UserAccess\AuditLog($dir);
         $this->scim->setAuditLog($audit);
 
         $groupData = [

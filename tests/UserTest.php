@@ -1,7 +1,7 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
-use VoltCMS\UserAccess\User;
+use InStacks\UserAccess\User;
 
 class UserTest extends TestCase
 {

@@ -1,6 +1,6 @@
 # TODO
 
-Open work for `voltcms/useraccess`. Conventions and architecture live in **CLAUDE.md**; this file tracks only
+Open work for `instacks/useraccess`. Conventions and architecture live in **CLAUDE.md**; this file tracks only
 what is still outstanding. Everything on the former production-readiness checklist that was marked done has
 been dropped — git history is the record.
 

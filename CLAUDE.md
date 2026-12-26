@@ -1,8 +1,8 @@
 # CLAUDE.md
 
-**VoltCMS UserAccess** — a dependency-light PHP 8 library for user/group management over a flat-file JSON store (`instacks/filedb`),
+**inStacks UserAccess** — a dependency-light PHP 8 library for user/group management over a flat-file JSON store (`instacks/filedb`),
 exposed as a **SCIM 2.0** REST API (RFC 7643/7644) with session (password or passkey), HTTP-Basic and Bearer auth. Composer
-package, PSR-4 `VoltCMS\UserAccess\` → `src/`; embedded in a host app, not run standalone. `src/` holds the entities (`User`,
+package, PSR-4 `InStacks\UserAccess\` → `src/`; embedded in a host app, not run standalone. `src/` holds the entities (`User`,
 `Group`, `Passkey`), their providers, `SCIM` (router + handlers, the main entry point), the auth classes (`SessionAuth`, `HeaderAuth`,
 `BearerAuth`, `PasskeyAuth`), `DocumentStore`/`StoredDocument`, `SCIMException`, `LoginThrottle`, `Lock`, `AuditLog`, `Sanitizer` and
 `Utils`; `demo/api` wires them together, `demo/ui` is a Bootstrap 5 admin UI. Passkeys rely on `web-auth/webauthn-lib` (the standalone library of

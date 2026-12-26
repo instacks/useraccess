@@ -1,6 +1,6 @@
-# VoltCMS UserAccess
+# inStacks UserAccess
 
-[![CI](https://github.com/voltcms/useraccess/actions/workflows/ci.yml/badge.svg)](https://github.com/voltcms/useraccess/actions/workflows/ci.yml)
+[![CI](https://github.com/instacks/useraccess/actions/workflows/ci.yml/badge.svg)](https://github.com/instacks/useraccess/actions/workflows/ci.yml)
 
 A small, dependency‑light **PHP 8 library for user and access management**. It stores
 users and groups in a flat‑file JSON database and exposes them through a **SCIM 2.0**
@@ -8,7 +8,7 @@ users and groups in a flat‑file JSON database and exposes them through a **SCI
 authentication helpers for protecting pages and provisioning from an identity provider (Okta,
 Entra ID, …).
 
-It is published as a Composer package (PSR‑4 namespace `VoltCMS\UserAccess\` → `src/`) and is
+It is published as a Composer package (PSR‑4 namespace `InStacks\UserAccess\` → `src/`) and is
 meant to be **embedded in a host application**, not run standalone. The `demo/` directory shows
 a complete, fully‑authenticated integration.
 
@@ -73,26 +73,13 @@ a complete, fully‑authenticated integration.
 
 ## Installation
 
-This package is distributed via its Git repository. Add it to your project's `composer.json`:
-
-```json
-{
-    "repositories": [
-        { "type": "vcs", "url": "https://github.com/voltcms/useraccess" }
-    ],
-    "require": {
-        "voltcms/useraccess": "^3.0"
-    }
-}
-```
-
 ```bash
-composer update voltcms/useraccess
+composer require instacks/useraccess
 ```
 
 The Composer package contains only `src/` (plus `composer.json`, this README and the license);
 the demo and tests are in the repository. Coming from 2.x? Read
-[UPGRADE.md](https://github.com/voltcms/useraccess/blob/main/UPGRADE.md).
+[UPGRADE.md](https://github.com/instacks/useraccess/blob/main/UPGRADE.md).
 
 Passkeys are optional. Their library brings about 30 packages (~4.5 MB), so it is a Composer
 `suggest` rather than a requirement; add it only if you use [`PasskeyAuth`](#passkeys):
@@ -117,20 +104,20 @@ under `/scim/...` reaches this file.
 <?php
 require __DIR__ . '/vendor/autoload.php';
 
-use VoltCMS\UserAccess\UserProvider;
-use VoltCMS\UserAccess\GroupProvider;
-use VoltCMS\UserAccess\SCIM;
+use InStacks\UserAccess\UserProvider;
+use InStacks\UserAccess\GroupProvider;
+use InStacks\UserAccess\SCIM;
 
 // 1. Persistence — keep the data directory OUTSIDE the web root (see Security).
-$userProvider  = UserProvider::getInstance(['directory' => '/var/lib/voltcms/users']);
-$groupProvider = GroupProvider::getInstance(['directory' => '/var/lib/voltcms/groups']);
+$userProvider  = UserProvider::getInstance(['directory' => '/var/lib/useraccess/users']);
+$groupProvider = GroupProvider::getInstance(['directory' => '/var/lib/useraccess/groups']);
 
 // 2. The SCIM app. Authentication is ENFORCED by default (admin required).
 $app = new SCIM($userProvider, $groupProvider);
 
 // 3. Recommended production hardening:
 $app->setHttpsPolicy(true);                       // refuse plaintext HTTP, send HSTS
-$app->setAuditLogDirectory('/var/log/voltcms');   // audit admin actions, failed sign-ins
+$app->setAuditLogDirectory('/var/log/useraccess');   // audit admin actions, failed sign-ins
 $app->setBearerTokens([getenv('SCIM_BEARER')]);   // let your IdP provision via Bearer
 
 // 4. Route the request.
@@ -370,10 +357,10 @@ storage, session integration and the policy below. That library is optional — 
 saying what to install, so gate your passkey routes on the former.
 
 ```php
-use VoltCMS\UserAccess\PasskeyAuth;
-use VoltCMS\UserAccess\PasskeyProvider;
+use InStacks\UserAccess\PasskeyAuth;
+use InStacks\UserAccess\PasskeyProvider;
 
-$passkeyProvider = PasskeyProvider::getInstance(['directory' => '/var/lib/voltcms/passkeys']);
+$passkeyProvider = PasskeyProvider::getInstance(['directory' => '/var/lib/useraccess/passkeys']);
 $session  = SessionAuth::getInstance($userProvider, $groupProvider); // holds the challenges
 $passkeys = new PasskeyAuth(
     $userProvider,
@@ -382,7 +369,7 @@ $passkeys = new PasskeyAuth(
     'Example',                 // name the browser shows
     ['https://example.com']    // exact origins the UI is served from
 );
-$auditLog = new AuditLog('/var/log/voltcms');   // optional
+$auditLog = new AuditLog('/var/log/useraccess');   // optional
 $passkeys->setAuditLog($auditLog);              // passkeys added and removed
 $session->setAuditLog($auditLog);               // sign-ins
 ```
@@ -491,25 +478,25 @@ GroupProvider::getInstance(['directory' => '/path/out/of/webroot/groups']);
 $app = new SCIM($userProvider, $groupProvider, $enforceAuthentication = true);
 $app->setHttpsPolicy($requireHttps = true, $hstsMaxAge = 31536000, $includeSubDomains = true);
 $app->setBearerTokens(['token1', 'token2']);
-$app->setAuditLogDirectory('/var/log/voltcms');   // or setAuditLog(new AuditLog($dir))
+$app->setAuditLogDirectory('/var/log/useraccess');   // or setAuditLog(new AuditLog($dir))
 $app->runRouter();
 
 // Session tuning
 SessionAuth::getInstance($userProvider, $groupProvider, $maxLoginAttempts = 10, $refreshTime = 0);
 // ... with a lockout of your own: directory, attempts, seconds. HTTP Basic uses the same one.
 SessionAuth::getInstance($userProvider, $groupProvider, throttle: new LoginThrottle('/path/out/of/webroot/throttle', 10, 900));
-$session->setAuditLog(new AuditLog('/var/log/voltcms'));
+$session->setAuditLog(new AuditLog('/var/log/useraccess'));
 
 // Behind a proxy that sets X-Forwarded-Proto (default: false)
 Utils::setTrustForwardedHeaders(true);
 
 // One lock file elsewhere, for storage without file locks (default: in the data directories)
-Lock::setDirectory('/var/lock/voltcms');
+Lock::setDirectory('/var/lock/useraccess');
 
 // Passkeys
 PasskeyProvider::getInstance(['directory' => '/path/out/of/webroot/passkeys']);
 $passkeys = new PasskeyAuth($userProvider, $passkeyProvider, $rpId, $rpName, $allowedOrigins, $timeoutMs = 300000);
-$passkeys->setAuditLog(new AuditLog('/var/log/voltcms'));
+$passkeys->setAuditLog(new AuditLog('/var/log/useraccess'));
 $passkeys->setReauthenticationWindow($seconds = 300);   // max age of the sign-in that may add a passkey
 ```
 
@@ -576,7 +563,7 @@ library.
 **Steps:**
 
 1. **Add the dependency** via a VCS repository (see [Installation](#installation)); require
-   `voltcms/useraccess: ^3.0`. Run `composer update voltcms/useraccess`.
+   `instacks/useraccess: ^3.0`. Run `composer update instacks/useraccess`.
 2. **Choose a data directory OUTSIDE the web root** (e.g. `/var/lib/<app>/useraccess`). This is
    mandatory — the files hold bcrypt hashes + PII.
 3. **Create a front controller** that your web server routes all `/scim/...` (and any

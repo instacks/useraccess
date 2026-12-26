@@ -1,14 +1,14 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
-use VoltCMS\UserAccess\Group;
-use VoltCMS\UserAccess\GroupProviderInterface;
-use VoltCMS\UserAccess\LoginThrottle;
-use VoltCMS\UserAccess\SCIM;
-use VoltCMS\UserAccess\SCIMException;
-use VoltCMS\UserAccess\SessionAuth;
-use VoltCMS\UserAccess\User;
-use VoltCMS\UserAccess\UserProviderInterface;
+use InStacks\UserAccess\Group;
+use InStacks\UserAccess\GroupProviderInterface;
+use InStacks\UserAccess\LoginThrottle;
+use InStacks\UserAccess\SCIM;
+use InStacks\UserAccess\SCIMException;
+use InStacks\UserAccess\SessionAuth;
+use InStacks\UserAccess\User;
+use InStacks\UserAccess\UserProviderInterface;
 
 // The error side of the SCIM handlers: every refusal is a SCIMException that
 // runRouter() turns into a SCIM error body.

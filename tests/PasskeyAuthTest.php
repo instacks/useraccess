@@ -1,14 +1,14 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
-use VoltCMS\UserAccess\AuditLog;
-use VoltCMS\UserAccess\GroupProvider;
-use VoltCMS\UserAccess\PasskeyAuth;
-use VoltCMS\UserAccess\PasskeyProvider;
-use VoltCMS\UserAccess\SessionAuth;
-use VoltCMS\UserAccess\User;
-use VoltCMS\UserAccess\UserProvider;
-use VoltCMS\UserAccess\Utils;
+use InStacks\UserAccess\AuditLog;
+use InStacks\UserAccess\GroupProvider;
+use InStacks\UserAccess\PasskeyAuth;
+use InStacks\UserAccess\PasskeyProvider;
+use InStacks\UserAccess\SessionAuth;
+use InStacks\UserAccess\User;
+use InStacks\UserAccess\UserProvider;
+use InStacks\UserAccess\Utils;
 
 // Runs real WebAuthn ceremonies against PasskeyAuth. The tests play the
 // authenticator themselves: a P-256 key pair per credential, "none"

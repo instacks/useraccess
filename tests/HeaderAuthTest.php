@@ -1,10 +1,10 @@
 <?php
 
 use \PHPUnit\Framework\TestCase;
-use \VoltCMS\UserAccess\HeaderAuth;
-use VoltCMS\UserAccess\LoginThrottle;
-use \VoltCMS\UserAccess\UserProviderInterface;
-use \VoltCMS\UserAccess\User;
+use \InStacks\UserAccess\HeaderAuth;
+use InStacks\UserAccess\LoginThrottle;
+use \InStacks\UserAccess\UserProviderInterface;
+use \InStacks\UserAccess\User;
 
 class HeaderAuthTest extends TestCase
 {

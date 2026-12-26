@@ -1,13 +1,13 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
-use VoltCMS\UserAccess\Group;
-use VoltCMS\UserAccess\GroupProviderInterface;
-use VoltCMS\UserAccess\SCIM;
-use VoltCMS\UserAccess\SCIMException;
-use VoltCMS\UserAccess\SessionAuth;
-use VoltCMS\UserAccess\User;
-use VoltCMS\UserAccess\UserProviderInterface;
+use InStacks\UserAccess\Group;
+use InStacks\UserAccess\GroupProviderInterface;
+use InStacks\UserAccess\SCIM;
+use InStacks\UserAccess\SCIMException;
+use InStacks\UserAccess\SessionAuth;
+use InStacks\UserAccess\User;
+use InStacks\UserAccess\UserProviderInterface;
 
 // What a POST or PUT body may contain: known schemas and attributes only, each
 // of the right type. Nothing in it reaches the managed fields of an entity.

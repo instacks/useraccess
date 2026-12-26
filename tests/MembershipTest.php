@@ -1,12 +1,12 @@
 <?php
 
 use \PHPUnit\Framework\TestCase;
-use \VoltCMS\UserAccess\User;
-use \VoltCMS\UserAccess\Group;
-use \VoltCMS\UserAccess\UserProvider;
-use \VoltCMS\UserAccess\GroupProvider;
-use VoltCMS\UserAccess\SessionAuth;
-use VoltCMS\UserAccess\Utils;
+use \InStacks\UserAccess\User;
+use \InStacks\UserAccess\Group;
+use \InStacks\UserAccess\UserProvider;
+use \InStacks\UserAccess\GroupProvider;
+use InStacks\UserAccess\SessionAuth;
+use InStacks\UserAccess\Utils;
 
 class MembershipTest extends TestCase
 {
