@@ -9,11 +9,9 @@ class Group
     public const RESOURCE_TYPE = 'Group';
     public const SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:Group';
     private string $_id = '';
-    // $_created / $_modified stay untyped: FileDB stores them as integer
-    // timestamps but the entity initializes them to '', and a string type would
-    // silently coerce the timestamps written back in getAttributes().
-    private $_created = '';
-    private $_modified = '';
+    // Unix timestamps; 0 until the entity is stored.
+    private int $_created = 0;
+    private int $_modified = 0;
     private array $schemas = [self::SCHEMA];
     private string $displayName = '';
     private array $members = [];
@@ -21,6 +19,18 @@ class Group
     public function getId(): string
     {
         return $this->_id;
+    }
+
+    public function getModified(): int
+    {
+        return $this->_modified;
+    }
+
+    // An entity tag for the current state. Weak, because the response also
+    // depends on the address it is requested under.
+    public function getVersion(): string
+    {
+        return 'W/"' . md5((string) json_encode($this->getAttributes(), JSON_INVALID_UTF8_SUBSTITUTE)) . '"';
     }
 
     public function getDisplayName(): string
@@ -40,7 +50,6 @@ class Group
 
     public function addMembers(array $members): void
     {
-        $members = Sanitizer::sanitizeArray($members);
         foreach ($members as $member) {
             $this->addMember($member);
         }
@@ -54,27 +63,30 @@ class Group
 
     public function hasMember(string $member): bool
     {
-        return in_array(Sanitizer::sanitizeString($member), $this->members);
+        return in_array(self::normalizeId($member), $this->members, true);
     }
 
+    // Ignores an id no user has, so that a group never refers to nobody.
     public function addMember(string $member): void
     {
+        $member = self::normalizeId($member);
         if ($member === '') {
             throw new Exception('EXCEPTION_EMPTY_ID');
         }
-        $userProvider = UserProvider::getInstance();
-        if ($userProvider->exists('id', $member)) {
-            if (!in_array($member, $this->members)) {
-                $this->members[] = $member;
-            }
+        if (!$this->hasMember($member) && UserProvider::getInstance()->exists('id', $member)) {
+            $this->members[] = $member;
         }
     }
 
     public function removeMember(string $member): void
     {
-        if (($key = array_search($member, $this->members)) !== false) {
-            unset($this->members[$key]);
-        }
+        $this->members = array_values(array_diff($this->members, [self::normalizeId($member)]));
+    }
+
+    // User ids are looked up regardless of case but stored in lower case.
+    private static function normalizeId(string $id): string
+    {
+        return strtolower(trim($id));
     }
 
     public function getAttributes(): array
@@ -89,39 +101,38 @@ class Group
         return $attributes;
     }
 
-    public function toSCIM(bool $includeEtagLastModified = false): array
+    public function getLocation(): string
+    {
+        return Utils::getBaseUrl() . 'scim/groups/' . $this->_id;
+    }
+
+    public function toSCIM(): array
     {
         $userProvider = UserProvider::getInstance();
-        $result = $this->getAttributes();
-        $etag = md5(json_encode($result));
-        $result['schemas'] = [self::SCHEMA];
-        $result['id'] = $result['_id'];
         $members = [];
-        foreach ($result['members'] as $member) {
+        foreach ($this->members as $member) {
             if ($userProvider->exists('id', $member)) {
                 $user = $userProvider->read('id', $member);
                 $members[] = [
                     'value' => $member,
                     'display' => $user->getDisplayName(),
-                    '$ref' => $user->getLocation()
+                    '$ref' => $user->getLocation(),
                 ];
             }
         }
-        $result['members'] = $members;
-        $result['meta'] = [
-            'resourceType' => self::RESOURCE_TYPE,
-            'created' => date(DATE_ATOM, $result['_created']),
-            'lastModified' => date(DATE_ATOM, $result['_modified']),
-            'version' => $etag,
-            'location' => (Utils::isHttps() ? 'https' : 'http') . "://$_SERVER[HTTP_HOST]" . str_replace('index.php', '', $_SERVER['SCRIPT_NAME']) . 'scim/groups/' . $result['id']
+        return [
+            'schemas' => [self::SCHEMA],
+            'id' => $this->_id,
+            'displayName' => $this->displayName,
+            'members' => $members,
+            'meta' => [
+                'resourceType' => self::RESOURCE_TYPE,
+                'created' => date(DATE_ATOM, $this->_created),
+                'lastModified' => date(DATE_ATOM, $this->_modified),
+                'version' => $this->getVersion(),
+                'location' => $this->getLocation(),
+            ],
         ];
-        if ($includeEtagLastModified) {
-            $result['etagLastModified'] = $result['_modified'];
-        }
-        unset($result['_id']);
-        unset($result['_created']);
-        unset($result['_modified']);
-        return $result;
     }
 
     // Restores a stored document, whose keys are those of getAttributes().
@@ -143,10 +154,10 @@ class Group
             $this->members = $attributes['members'];
         }
         if (array_key_exists('_created', $attributes)) {
-            $this->_created = $attributes['_created'];
+            $this->_created = (int) $attributes['_created'];
         }
         if (array_key_exists('_modified', $attributes)) {
-            $this->_modified = $attributes['_modified'];
+            $this->_modified = (int) $attributes['_modified'];
         }
     }
 

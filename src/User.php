@@ -36,11 +36,9 @@ class User
         'customAttributes',
     ];
     private string $_id = '';
-    // $_created / $_modified stay untyped: FileDB stores them as integer
-    // timestamps but the entity initializes them to '', and a string type would
-    // silently coerce the timestamps written back in getAttributes().
-    private $_created = '';
-    private $_modified = '';
+    // Unix timestamps; 0 until the entity is stored.
+    private int $_created = 0;
+    private int $_modified = 0;
     private array $schemas = [self::SCHEMA];
     private string $userName = '';
     private string $displayName = '';
@@ -57,6 +55,18 @@ class User
     public function getId(): string
     {
         return $this->_id;
+    }
+
+    public function getModified(): int
+    {
+        return $this->_modified;
+    }
+
+    // An entity tag for the current state. Weak, because the response also
+    // depends on the address it is requested under.
+    public function getVersion(): string
+    {
+        return 'W/"' . md5((string) json_encode($this->getAttributes(), JSON_INVALID_UTF8_SUBSTITUTE)) . '"';
     }
 
     public function getUserName(): string
@@ -333,7 +343,7 @@ class User
 
     public function getLocation(): string
     {
-        return (Utils::isHttps() ? 'https' : 'http') . "://$_SERVER[HTTP_HOST]" . str_replace('index.php', '', $_SERVER['SCRIPT_NAME']) . 'scim/users/' . $this->_id;
+        return Utils::getBaseUrl() . 'scim/users/' . $this->_id;
     }
 
     public function getAttributes(): array
@@ -355,47 +365,36 @@ class User
         return $attributes;
     }
 
-    public function toSCIM(bool $includeEtagLastModified = false): array
+    public function toSCIM(): array
     {
-        $result = $this->getAttributes();
-        $etag = md5(json_encode($result));
-        $result['schemas'] = [self::SCHEMA];
-        $result['id'] = $result['_id'];
-        $result['name'] = [
-            'familyName' => $result['familyName'],
-            'givenName' => $result['givenName']
+        $result = [
+            'schemas' => [self::SCHEMA],
+            'id' => $this->_id,
+            'userName' => $this->userName,
+            'displayName' => $this->displayName,
+            'name' => [
+                'familyName' => $this->familyName,
+                'givenName' => $this->givenName,
+            ],
+            'active' => $this->active,
+            'meta' => [
+                'resourceType' => self::RESOURCE_TYPE,
+                'created' => date(DATE_ATOM, $this->_created),
+                'lastModified' => date(DATE_ATOM, $this->_modified),
+                'version' => $this->getVersion(),
+                'location' => $this->getLocation(),
+            ],
         ];
-        $result['emails'] = [[
-            'type' => 'work',
-            'primary' => 'true',
-            'value' => $result['email']
-        ]];
+        if ($this->email !== '') {
+            $result['emails'] = [['type' => 'work', 'primary' => true, 'value' => $this->email]];
+        }
         // Custom attributes are only advertised when there are any: an empty
         // extension object would make every response claim a schema it does not
         // actually carry.
-        if (!empty($result['customAttributes'])) {
+        if ($this->customAttributes !== []) {
             $result['schemas'][] = self::CUSTOM_SCHEMA;
-            $result[self::CUSTOM_SCHEMA] = $result['customAttributes'];
+            $result[self::CUSTOM_SCHEMA] = $this->customAttributes;
         }
-        $result['meta'] = [
-            'resourceType' => self::RESOURCE_TYPE,
-            'created' => date(DATE_ATOM, $result['_created']),
-            'lastModified' => date(DATE_ATOM, $result['_modified']),
-            'version' => $etag,
-            'location' => (Utils::isHttps() ? 'https' : 'http') . "://$_SERVER[HTTP_HOST]" . str_replace('index.php', '', $_SERVER['SCRIPT_NAME']) . 'scim/users/' . $result['id']
-        ];
-        if ($includeEtagLastModified) {
-            $result['etagLastModified'] = $result['_modified'];
-        }
-        unset($result['_id']);
-        unset($result['_created']);
-        unset($result['_modified']);
-        unset($result['familyName']);
-        unset($result['givenName']);
-        unset($result['email']);
-        unset($result['passwordHash']);
-        unset($result['loginAttempts']);
-        unset($result['customAttributes']);
         return $result;
     }
 
@@ -409,10 +408,10 @@ class User
             $this->_id = $attributes['_id'];
         }
         if (array_key_exists('_created', $attributes)) {
-            $this->_created = $attributes['_created'];
+            $this->_created = (int) $attributes['_created'];
         }
         if (array_key_exists('_modified', $attributes)) {
-            $this->_modified = $attributes['_modified'];
+            $this->_modified = (int) $attributes['_modified'];
         }
         if (array_key_exists('schemas', $attributes)) {
             $this->schemas = $attributes['schemas'];
@@ -465,7 +464,7 @@ class User
                 $this->setGivenName(Sanitizer::requireString($attributes['name']['givenName']));
             }
         }
-        if (array_key_exists('emails', $attributes) && is_array($attributes['emails']) && count($attributes['emails']) > 0) {
+        if (array_key_exists('emails', $attributes)) {
             $this->setEmail(self::emailFromSCIM($attributes['emails']));
         }
         if (array_key_exists('password', $attributes)) {
@@ -486,14 +485,16 @@ class User
 
     // A user has one e-mail address here, while SCIM's 'emails' is a list of
     // objects. Accepts that list, a single such object or the bare address, as
-    // clients send all three; an empty list means no address.
+    // clients send all three; an empty list means no address, and of several
+    // the primary one counts.
     public static function emailFromSCIM(mixed $value): string
     {
         if ($value === []) {
             return '';
         }
         if (is_array($value) && array_is_list($value)) {
-            $value = $value[0];
+            $primary = array_filter($value, fn(mixed $email): bool => is_array($email) && in_array($email['primary'] ?? false, [true, 'true', 'True'], true));
+            $value = $primary === [] ? $value[0] : reset($primary);
         }
         if (is_array($value)) {
             $value = $value['value'] ?? null;

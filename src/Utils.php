@@ -184,6 +184,14 @@ class Utils
             && (strtolower($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' || strtolower($_SERVER['HTTP_X_FORWARDED_SSL'] ?? '') === 'on');
     }
 
+    // The address the application is reached under, with a trailing slash. Built
+    // from the request, so only good for links in its response.
+    public static function getBaseUrl(): string
+    {
+        return (self::isHttps() ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost')
+            . str_replace('index.php', '', $_SERVER['SCRIPT_NAME'] ?? '/');
+    }
+
     // Best-effort defense-in-depth for flat-file data directories: drops a
     // deny-all `.htaccess` and an empty `index.html` into $directory so that,
     // if the directory ever ends up inside an Apache document root, the raw

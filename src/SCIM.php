@@ -246,19 +246,12 @@ class SCIM
             return $this->userProvider->create($user);
         });
         $this->writeAudit('user.create', 'User', $user->getId(), $user->getUserName());
-        $payload = $user->toSCIM();
-        unset($payload['_modified']);
-        $this->emitScim($payload, 201);
+        $this->emitEntity($user, 201);
     }
 
     public function getUser(string $userID): void
     {
-        $payload = $this->requireUser($userID)->toSCIM(true);
-        header('Etag: ' . $payload['meta']['version']);
-        header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $payload['etagLastModified']) . ' GMT');
-        unset($payload['etagLastModified']);
-
-        $this->emitScim($payload);
+        $this->emitRequested($this->requireUser($userID));
     }
 
     public function listUsers(array $options): void
@@ -303,6 +296,7 @@ class SCIM
     {
         $user = $this->convertExceptions($action, fn(): User => Lock::exclusive(function () use ($userID, $change): User {
             $user = $this->requireUser($userID);
+            $this->assertUnchanged($user);
             $change($user);
             return $this->userProvider->update($user);
         }));
@@ -312,9 +306,7 @@ class SCIM
             $this->sessionAuth->renew();
         }
         $this->writeAudit($action, 'User', $user->getId(), $user->getUserName());
-        $payload = $user->toSCIM();
-        unset($payload['_modified']);
-        $this->emitScim($payload);
+        $this->emitEntity($user);
     }
 
     // Checks that the user exists before reading it, so that an unknown id is a
@@ -331,6 +323,7 @@ class SCIM
     {
         $user = $this->convertExceptions('user.delete', fn(): User => Lock::exclusive(function () use ($userID): User {
             $user = $this->requireUser($userID);
+            $this->assertUnchanged($user);
             $this->userProvider->delete($userID);
             return $user;
         }));
@@ -456,18 +449,12 @@ class SCIM
             return $this->groupProvider->create($group);
         }));
         $this->writeAudit('group.create', 'Group', $group->getId(), $group->getDisplayName());
-        $payload = $group->toSCIM();
-        unset($payload['_modified']);
-        $this->emitScim($payload, 201);
+        $this->emitEntity($group, 201);
     }
 
     public function getGroup(string $groupID): void
     {
-        $payload = $this->requireGroup($groupID)->toSCIM(true);
-        header('Etag: ' . $payload['meta']['version']);
-        header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $payload['etagLastModified']) . ' GMT');
-        unset($payload['etagLastModified']);
-        $this->emitScim($payload);
+        $this->emitRequested($this->requireGroup($groupID));
     }
 
     public function listGroups(array $options): void
@@ -501,13 +488,12 @@ class SCIM
     {
         $group = $this->convertExceptions($action, fn(): Group => Lock::exclusive(function () use ($groupID, $change): Group {
             $group = $this->requireGroup($groupID);
+            $this->assertUnchanged($group);
             $change($group);
             return $this->groupProvider->update($group);
         }));
         $this->writeAudit($action, 'Group', $group->getId(), $group->getDisplayName());
-        $payload = $group->toSCIM();
-        unset($payload['_modified']);
-        $this->emitScim($payload);
+        $this->emitEntity($group);
     }
 
     private function requireGroup(string $groupID): Group
@@ -522,6 +508,7 @@ class SCIM
     {
         $group = $this->convertExceptions('group.delete', fn(): Group => Lock::exclusive(function () use ($groupID): Group {
             $group = $this->requireGroup($groupID);
+            $this->assertUnchanged($group);
             $this->groupProvider->delete($groupID);
             return $group;
         }));
@@ -559,7 +546,7 @@ class SCIM
             $payload['authenticationSchemes'][] = ['name' => 'OAuth Bearer Token', 'description' => 'Authentication scheme using the OAuth Bearer Token standard', 'type' => 'oauthbearertoken'];
         }
         $payload['authenticationSchemes'][] = ['name' => 'HTTP Basic', 'description' => 'Authentication Scheme using the Http Basic Standard', 'type' => 'httpbasic'];
-        $payload['meta'] = ['resourceType' => 'ServiceProviderConfig', 'location' => $this->baseUrl() . 'scim/ServiceProviderConfig'];
+        $payload['meta'] = ['resourceType' => 'ServiceProviderConfig', 'location' => Utils::getBaseUrl() . 'scim/ServiceProviderConfig'];
         $this->emitScim($payload);
     }
 
@@ -571,11 +558,7 @@ class SCIM
         if (!$this->loggedInUser) {
             $this->throwError(404, 'No authenticated user is associated with this request.');
         }
-        $payload = $this->loggedInUser->toSCIM(true);
-        header('Etag: ' . $payload['meta']['version']);
-        header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $payload['etagLastModified']) . ' GMT');
-        unset($payload['etagLastModified']);
-        $this->emitScim($payload);
+        $this->emitRequested($this->loggedInUser);
     }
 
     // Discovery: the resource types this provider exposes (RFC 7644 §4).
@@ -590,7 +573,7 @@ class SCIM
                 'description' => 'User Account',
                 'schema' => User::SCHEMA,
                 'schemaExtensions' => [['schema' => User::CUSTOM_SCHEMA, 'required' => false]],
-                'meta' => ['resourceType' => 'ResourceType', 'location' => $this->baseUrl() . 'scim/ResourceTypes/User'],
+                'meta' => ['resourceType' => 'ResourceType', 'location' => Utils::getBaseUrl() . 'scim/ResourceTypes/User'],
             ],
             'Group' => [
                 'schemas' => ['urn:ietf:params:scim:schemas:core:2.0:ResourceType'],
@@ -599,7 +582,7 @@ class SCIM
                 'endpoint' => '/scim/groups',
                 'description' => 'Group',
                 'schema' => Group::SCHEMA,
-                'meta' => ['resourceType' => 'ResourceType', 'location' => $this->baseUrl() . 'scim/ResourceTypes/Group'],
+                'meta' => ['resourceType' => 'ResourceType', 'location' => Utils::getBaseUrl() . 'scim/ResourceTypes/Group'],
             ],
         ];
         if ($id !== null) {
@@ -638,7 +621,7 @@ class SCIM
                     ]]),
                     $this->attributeDef('password', 'string', ['mutability' => 'writeOnly', 'returned' => 'never']),
                 ],
-                'meta' => ['resourceType' => 'Schema', 'location' => $this->baseUrl() . 'scim/Schemas/' . User::SCHEMA],
+                'meta' => ['resourceType' => 'Schema', 'location' => Utils::getBaseUrl() . 'scim/Schemas/' . User::SCHEMA],
             ],
             User::CUSTOM_SCHEMA => [
                 'schemas' => ['urn:ietf:params:scim:schemas:core:2.0:Schema'],
@@ -650,7 +633,7 @@ class SCIM
                 // list a client could rely on.
                 'description' => 'Host-defined attributes stored on a user. Attribute names are chosen by the deployment; each value is a string, number, boolean, null, or a flat list of those.',
                 'attributes' => [],
-                'meta' => ['resourceType' => 'Schema', 'location' => $this->baseUrl() . 'scim/Schemas/' . User::CUSTOM_SCHEMA],
+                'meta' => ['resourceType' => 'Schema', 'location' => Utils::getBaseUrl() . 'scim/Schemas/' . User::CUSTOM_SCHEMA],
             ],
             Group::SCHEMA => [
                 'schemas' => ['urn:ietf:params:scim:schemas:core:2.0:Schema'],
@@ -665,7 +648,7 @@ class SCIM
                         $this->attributeDef('$ref', 'reference'),
                     ]]),
                 ],
-                'meta' => ['resourceType' => 'Schema', 'location' => $this->baseUrl() . 'scim/Schemas/' . Group::SCHEMA],
+                'meta' => ['resourceType' => 'Schema', 'location' => Utils::getBaseUrl() . 'scim/Schemas/' . Group::SCHEMA],
             ],
         ];
         if ($id !== null) {
@@ -706,21 +689,61 @@ class SCIM
         ];
     }
 
-    // The absolute base URL of this SCIM deployment, derived from the request
-    // (mirrors the location logic in User/Group::toSCIM).
-    private function baseUrl(): string
-    {
-        $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
-        $script = $_SERVER['SCRIPT_NAME'] ?? '';
-        return (Utils::isHttps() ? 'https' : 'http') . '://' . $host . str_replace('index.php', '', $script);
-    }
-
     // Emits a SCIM JSON body with the RFC 7644 `application/scim+json` content
-    // type, stripping control characters (the project-wide output idiom).
+    // type.
     private function emitScim(array $payload, int $status = 200): void
     {
+        $body = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
         header('Content-Type: application/scim+json', true, $status);
-        echo preg_replace('/[\x00-\x1F\x7F]/u', '', json_encode($payload, JSON_UNESCAPED_SLASHES));
+        echo $body;
+    }
+
+    // Emits a user or group with its version, which the client can send back to
+    // avoid reading it again or overwriting somebody else's change.
+    private function emitEntity(User|Group $entity, int $status = 200): void
+    {
+        $payload = $entity->toSCIM();
+        header('ETag: ' . $entity->getVersion());
+        header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $entity->getModified()) . ' GMT');
+        if ($status === 201) {
+            header('Location: ' . $entity->getLocation());
+        }
+        $this->emitScim($payload, $status);
+    }
+
+    // The answer to a GET: just a 304 when the client has this version already.
+    private function emitRequested(User|Group $entity): void
+    {
+        $known = $_SERVER['HTTP_IF_NONE_MATCH'] ?? '';
+        if ($known !== '' && self::matchesVersion($known, $entity)) {
+            header('ETag: ' . $entity->getVersion(), true, 304);
+            return;
+        }
+        $this->emitEntity($entity);
+    }
+
+    // Refuses a change that was made for another version (RFC 7644 §3.14). Has
+    // to run under the lock that also covers the write.
+    private function assertUnchanged(User|Group $entity): void
+    {
+        $expected = $_SERVER['HTTP_IF_MATCH'] ?? '';
+        if ($expected !== '' && !self::matchesVersion($expected, $entity)) {
+            $this->throwError(412, 'The resource has changed since it was read.');
+        }
+    }
+
+    // Whether a list of entity tags, or '*', covers the entity. The tags are
+    // compared without the 'W/' that marks them as weak.
+    private static function matchesVersion(string $tags, User|Group $entity): bool
+    {
+        $version = substr($entity->getVersion(), strlen('W/'));
+        foreach (explode(',', $tags) as $tag) {
+            $tag = trim($tag);
+            if ($tag === '*' || preg_replace('/^W\//', '', $tag) === $version) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Runs an optional `attribute eq "value"` filter against a provider, or
