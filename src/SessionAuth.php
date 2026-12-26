@@ -191,7 +191,7 @@ class SessionAuth
                 // Every refusal costs one password check, whatever its reason.
                 if ($user === null) {
                     User::verifyPasswordOfNobody($password);
-                } elseif ($user->verifyPassword($password) && $user->isActive() && $_SESSION[self::UA_ATTEMPTS] < $this->maxLoginAttempts + 1) {
+                } elseif ($user->verifyPassword($password) && $user->isActive() && $_SESSION[self::UA_ATTEMPTS] < $this->maxLoginAttempts + 1 && $this->getThrottle()->registerSuccess($throttleKey)) {
                     // Prevent session fixation: issue a fresh session id on
                     // privilege change (successful authentication).
                     if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
@@ -199,7 +199,6 @@ class SessionAuth
                     }
                     $this->setSessionInfo($user, 0);
                     $this->markAuthenticated($user);
-                    $this->getThrottle()->reset($throttleKey);
                     $result = true;
                 }
             }
@@ -266,8 +265,7 @@ class SessionAuth
             http_response_code(429);
             return false;
         }
-        if ($user->verifyPassword($password)) {
-            $this->getThrottle()->reset($throttleKey);
+        if ($user->verifyPassword($password) && $this->getThrottle()->registerSuccess($throttleKey)) {
             $this->markAuthenticated($user);
             return true;
         }

@@ -40,8 +40,7 @@ class HeaderAuth
             // The password is checked first either way, so a deactivated account
             // takes as long to refuse as a wrong password.
             if ($user->verifyPassword($password) && $user->isActive()) {
-                $throttle->reset($throttleKey);
-                return $user;
+                return $throttle->registerSuccess($throttleKey) ? $user : null;
             }
         } else {
             // Perform a dummy verification to keep timing independent of

@@ -113,4 +113,55 @@ class LoginThrottleTest extends TestCase
         LoginThrottle::forUserProvider($this->createStub(UserProviderInterface::class));
     }
 
+    public function testParallelFailuresAreAllCounted(): void
+    {
+        $code = 'require "vendor/autoload.php"; $throttle = new VoltCMS\UserAccess\LoginThrottle($argv[1], 1000);'
+            . ' for ($i = 0; $i < 50; $i++) { $throttle->registerFailure("key"); }';
+        $processes = [];
+        for ($i = 0; $i < 4; $i++) {
+            $processes[] = proc_open([PHP_BINARY, '-r', $code, '--', self::DIRECTORY], [], $pipes);
+        }
+        array_map(proc_close(...), $processes);
+
+        $this->assertFalse((new LoginThrottle(self::DIRECTORY, 201))->isLocked('key'));
+        $this->assertTrue((new LoginThrottle(self::DIRECTORY, 200))->isLocked('key'));
+    }
+
+    // Passwords sent at the same time are all checked before the first failure
+    // counts, so the limit is asked again before one of them is let in.
+    public function testASuccessComesTooLateOnceTheLimitIsReached(): void
+    {
+        $throttle = new LoginThrottle(self::DIRECTORY, 2);
+        $throttle->registerFailure('key');
+        $this->assertTrue($throttle->registerSuccess('key'));
+        $this->assertFalse($throttle->isLocked('key'));
+        $throttle->registerFailure('key');
+        $throttle->registerFailure('key');
+
+        $this->assertFalse($throttle->registerSuccess('key'));
+        $this->assertTrue($throttle->isLocked('key'));
+    }
+
+    public function testALockoutEndsAfterTheWindow(): void
+    {
+        $throttle = new LoginThrottle(self::DIRECTORY, 1, 60);
+        $throttle->registerFailure('key');
+        $this->assertTrue($throttle->isLocked('key'));
+        file_put_contents(self::records()[0], json_encode(['count' => 1, 'last' => time() - 60]));
+
+        $this->assertFalse($throttle->isLocked('key'));
+    }
+
+    public function testExpiredRecordsAreRemoved(): void
+    {
+        $throttle = new LoginThrottle(self::DIRECTORY, 1, 60);
+        $throttle->registerFailure('old');
+        touch(self::records()[0], time() - 61);
+        $throttle->registerFailure('new');
+        $throttle->purge();
+
+        $this->assertCount(1, self::records());
+        $this->assertTrue($throttle->isLocked('new'));
+    }
+
 }

@@ -241,7 +241,7 @@ class SCIM
         // fromSCIM runs the entity setters, which validate (email format,
         // username charset, password policy) and throw EXCEPTION_* codes, so it
         // belongs inside the conversion as much as the provider call does.
-        $user = $this->convertExceptions('createUser', function () use ($user, $attributes): User {
+        $user = $this->convertExceptions('user.create', function () use ($user, $attributes): User {
             $user->fromSCIM($attributes);
             return $this->userProvider->create($user);
         });
@@ -253,11 +253,7 @@ class SCIM
 
     public function getUser(string $userID): void
     {
-        if (!$this->userProvider->exists('id', $userID)) {
-            $this->throwError(404, 'Selected user does not exist.');
-        }
-        $user = $this->userProvider->read('id', $userID);
-        $payload = $user->toSCIM(true);
+        $payload = $this->requireUser($userID)->toSCIM(true);
         header('Etag: ' . $payload['meta']['version']);
         header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $payload['etagLastModified']) . ' GMT');
         unset($payload['etagLastModified']);
@@ -275,30 +271,16 @@ class SCIM
     public function putUser(string $requestBody, string $userID): void
     {
         $attributes = $this->parseUserPayload(json_decode($requestBody, true));
-        if (!$this->userProvider->exists('id', $userID)) {
-            $this->throwError(404, 'Selected user does not exist.');
-        }
-        $user = $this->userProvider->read('id', $userID);
-        $user = $this->convertExceptions('putUser', function () use ($user, $attributes): User {
+        $this->changeUser('user.update', $userID, function (User $user) use ($attributes): void {
             $user->fromSCIM($attributes);
-            return $this->userProvider->update($user);
         });
-        $this->writeAudit('user.update', 'User', $user->getId(), $user->getUserName());
-        $payload = $user->toSCIM();
-        unset($payload['_modified']);
-        $this->emitScim($payload);
     }
 
     public function patchUser(string $requestBody, string $userID): void
     {
-        if (!$this->userProvider->exists('id', $userID)) {
-            $this->throwError(404, 'Selected user does not exist.');
-        }
         $operations = $this->parsePatchPayload(json_decode($requestBody, true));
-        $user = $this->userProvider->read('id', $userID);
-        $user = $this->convertExceptions('patchUser', function () use ($user, $operations): User {
-            foreach ($operations as $operation) {
-                ['op' => $op, 'path' => $path, 'value' => $value] = $operation;
+        $this->changeUser('user.patch', $userID, function (User $user) use ($operations): void {
+            foreach ($operations as ['op' => $op, 'path' => $path, 'value' => $value]) {
                 switch ($op) {
                     case 'add':
                     case 'replace':
@@ -308,35 +290,46 @@ class SCIM
                         $this->applyUserRemove($user, $path);
                         break;
                     default:
-                        $this->throwError(400, "Unsupported PATCH operation '" . htmlentities((string) $op, ENT_QUOTES) . "'.");
+                        $this->throwError(400, "Unsupported PATCH operation '" . htmlentities($op, ENT_QUOTES) . "'.");
                 }
             }
-            return $this->userProvider->update($user);
         });
-        $this->writeAudit('user.patch', 'User', $user->getId(), $user->getUserName());
+    }
+
+    // Reads the user, lets $change alter it and writes it back, all under one
+    // lock: a change another request makes in between would otherwise be lost.
+    /** @param callable(User): void $change */
+    private function changeUser(string $action, string $userID, callable $change): void
+    {
+        $user = $this->convertExceptions($action, fn(): User => Lock::exclusive(function () use ($userID, $change): User {
+            $user = $this->requireUser($userID);
+            $change($user);
+            return $this->userProvider->update($user);
+        }));
+        $this->writeAudit($action, 'User', $user->getId(), $user->getUserName());
         $payload = $user->toSCIM();
         unset($payload['_modified']);
         $this->emitScim($payload);
     }
 
-    public function deleteUser(string $userID): void
+    // Checks that the user exists before reading it, so that an unknown id is a
+    // 404 with a message of its own.
+    private function requireUser(string $userID): User
     {
         if (!$this->userProvider->exists('id', $userID)) {
             $this->throwError(404, 'Selected user does not exist.');
         }
-        // Capture the username before deletion so the audit entry is meaningful.
-        $userName = null;
-        if ($this->auditLog->isEnabled()) {
-            try {
-                $userName = $this->userProvider->read('id', $userID)->getUserName();
-            } catch (Exception $e) {
-                // Best effort — proceed with the delete regardless.
-            }
-        }
-        $this->convertExceptions('deleteUser', function () use ($userID): void {
+        return $this->userProvider->read('id', $userID);
+    }
+
+    public function deleteUser(string $userID): void
+    {
+        $user = $this->convertExceptions('user.delete', fn(): User => Lock::exclusive(function () use ($userID): User {
+            $user = $this->requireUser($userID);
             $this->userProvider->delete($userID);
-        });
-        $this->writeAudit('user.delete', 'User', $userID, $userName);
+            return $user;
+        }));
+        $this->writeAudit('user.delete', 'User', $userID, $user->getUserName());
         header('Content-Type: application/scim+json', true, 204);
     }
 
@@ -450,11 +443,13 @@ class SCIM
     public function createGroup(string $requestBody): void
     {
         $attributes = $this->parseGroupPayload(json_decode($requestBody, true));
-        $group = new Group();
-        $group = $this->convertExceptions('createGroup', function () use ($group, $attributes): Group {
+        // Locked from the look at the members on, so none of them is deleted
+        // before the group is stored.
+        $group = $this->convertExceptions('group.create', fn(): Group => Lock::exclusive(function () use ($attributes): Group {
+            $group = new Group();
             $group->fromSCIM($attributes);
             return $this->groupProvider->create($group);
-        });
+        }));
         $this->writeAudit('group.create', 'Group', $group->getId(), $group->getDisplayName());
         $payload = $group->toSCIM();
         unset($payload['_modified']);
@@ -463,11 +458,7 @@ class SCIM
 
     public function getGroup(string $groupID): void
     {
-        if (!$this->groupProvider->exists('id', $groupID)) {
-            $this->throwError(404, 'This group does not exist.');
-        }
-        $group = $this->groupProvider->read('id', $groupID);
-        $payload = $group->toSCIM(true);
+        $payload = $this->requireGroup($groupID)->toSCIM(true);
         header('Etag: ' . $payload['meta']['version']);
         header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $payload['etagLastModified']) . ' GMT');
         unset($payload['etagLastModified']);
@@ -483,52 +474,52 @@ class SCIM
 
     public function patchGroup(string $requestBody, string $groupID): void
     {
-        if (!$this->groupProvider->exists('id', $groupID)) {
-            $this->throwError(404, 'This group does not exist.');
-        }
         $operations = $this->parsePatchPayload(json_decode($requestBody, true));
-        $group = $this->groupProvider->read('id', $groupID);
-        $group = $this->convertExceptions('patchGroup', function () use ($group, $operations): Group {
-            foreach ($operations as $operation) {
-                ['op' => $op, 'path' => $path, 'value' => $value] = $operation;
+        $this->changeGroup('group.patch', $groupID, function (Group $group) use ($operations): void {
+            foreach ($operations as ['op' => $op, 'path' => $path, 'value' => $value]) {
                 $this->applyGroupOperation($group, $op, $path, $value);
             }
-            return $this->groupProvider->update($group);
         });
-        $this->writeAudit('group.patch', 'Group', $group->getId(), $group->getDisplayName());
-        $payload = $group->toSCIM();
-        unset($payload['_modified']);
-        $this->emitScim($payload);
     }
 
     public function putGroup(string $requestBody, string $groupID): void
     {
         $attributes = $this->parseGroupPayload(json_decode($requestBody, true));
-        // Check existence before reading: read() throws EXCEPTION_ENTRY_NOT_EXIST
-        // for an unknown id, which would surface as a 500 rather than a 404.
-        if (!$this->groupProvider->exists('id', $groupID)) {
-            $this->throwError(404, 'This group does not exist.');
-        }
-        $group = $this->groupProvider->read('id', $groupID);
-        $group = $this->convertExceptions('putGroup', function () use ($group, $attributes): Group {
+        $this->changeGroup('group.update', $groupID, function (Group $group) use ($attributes): void {
             $group->fromSCIM($attributes);
-            return $this->groupProvider->update($group);
         });
-        $this->writeAudit('group.update', 'Group', $group->getId(), $group->getDisplayName());
+    }
+
+    // Like changeUser().
+    /** @param callable(Group): void $change */
+    private function changeGroup(string $action, string $groupID, callable $change): void
+    {
+        $group = $this->convertExceptions($action, fn(): Group => Lock::exclusive(function () use ($groupID, $change): Group {
+            $group = $this->requireGroup($groupID);
+            $change($group);
+            return $this->groupProvider->update($group);
+        }));
+        $this->writeAudit($action, 'Group', $group->getId(), $group->getDisplayName());
         $payload = $group->toSCIM();
         unset($payload['_modified']);
         $this->emitScim($payload);
     }
 
-    public function deleteGroup(string $groupID): void
+    private function requireGroup(string $groupID): Group
     {
         if (!$this->groupProvider->exists('id', $groupID)) {
-            $this->throwError(404, 'Group selected does not exist.');
+            $this->throwError(404, 'Selected group does not exist.');
         }
-        $group = $this->groupProvider->read('id', $groupID);
-        $this->convertExceptions('deleteGroup', function () use ($groupID): void {
+        return $this->groupProvider->read('id', $groupID);
+    }
+
+    public function deleteGroup(string $groupID): void
+    {
+        $group = $this->convertExceptions('group.delete', fn(): Group => Lock::exclusive(function () use ($groupID): Group {
+            $group = $this->requireGroup($groupID);
             $this->groupProvider->delete($groupID);
-        });
+            return $group;
+        }));
         $this->writeAudit('group.delete', 'Group', $groupID, $group->getDisplayName());
         header('Content-Type: application/scim+json', true, 204);
     }

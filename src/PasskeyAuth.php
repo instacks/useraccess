@@ -241,6 +241,13 @@ class PasskeyAuth
     public function authenticate(string $response): User
     {
         $options = $this->takeCeremony(self::CEREMONY_LOGIN, '', PublicKeyCredentialRequestOptions::class);
+        // Locked from reading the passkey to storing its new counter, so that
+        // two sign-ins at the same time cannot both pass on the old one.
+        return Lock::exclusive(fn(): User => $this->verifyAssertion($options, $response));
+    }
+
+    private function verifyAssertion(PublicKeyCredentialRequestOptions $options, string $response): User
+    {
         try {
             $credential = $this->serializer->deserialize($response, PublicKeyCredential::class, 'json');
             if (!$credential instanceof PublicKeyCredential || !$credential->response instanceof AuthenticatorAssertionResponse) {
@@ -296,11 +303,14 @@ class PasskeyAuth
         if (!preg_match(Sanitizer::REGEX_UUID, $passkeyId) || !$this->passkeyProvider->exists('id', $passkeyId)) {
             throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
         }
-        $passkey = $this->passkeyProvider->read('id', $passkeyId);
-        if ($passkey->getUserId() !== $owner->getId()) {
-            throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
-        }
-        $this->passkeyProvider->delete($passkey->getId());
+        $passkey = Lock::exclusive(function () use ($passkeyId, $owner): Passkey {
+            $passkey = $this->passkeyProvider->read('id', $passkeyId);
+            if ($passkey->getUserId() !== $owner->getId()) {
+                throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
+            }
+            $this->passkeyProvider->delete($passkey->getId());
+            return $passkey;
+        });
         $this->writeAudit('passkey.delete', $actor ?? $owner, $owner, $passkey);
     }
 
