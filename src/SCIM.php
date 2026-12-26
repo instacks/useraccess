@@ -629,9 +629,6 @@ class SCIM
             $this->throwError(404, 'Group selected does not exist.');
         }
         $group = $this->groupProvider->read('id', $groupID);
-        if ($group->getDisplayName() === 'Administrators') {
-            $this->throwError(403, 'Forbidden');
-        }
         $this->convertExceptions('deleteGroup', function () use ($groupID): void {
             $this->groupProvider->delete($groupID);
         });
@@ -1162,9 +1159,6 @@ class SCIM
         if (!is_string($value) || $value === '') {
             $this->throwError(400, "The 'displayName' value is invalid.");
         }
-        if ($group->getDisplayName() === 'Administrators' && $value !== 'Administrators') {
-            $this->throwError(403, 'The Administrators group cannot be renamed.');
-        }
         $group->setDisplayName($value);
     }
 
@@ -1217,8 +1211,11 @@ class SCIM
                 return 400;
             case 'EXCEPTION_PASSKEY_REAUTHENTICATION_REQUIRED':
                 return 401;
+            case 'EXCEPTION_BUILTIN_GROUP':
+                return 403;
             case 'EXCEPTION_ENTRY_NOT_EXIST':
                 return 404;
+            case 'EXCEPTION_LAST_ADMIN':
             case 'EXCEPTION_DUPLICATE_EMAIL':
             case 'EXCEPTION_USER_ALREADY_EXIST':
             case 'EXCEPTION_GROUP_ALREADY_EXIST':
@@ -1297,6 +1294,10 @@ class SCIM
                 return 'A user with that username already exists.';
             case 'EXCEPTION_GROUP_ALREADY_EXIST':
                 return 'A group with that display name already exists.';
+            case 'EXCEPTION_BUILTIN_GROUP':
+                return 'The ' . GroupProvider::ADMINISTRATORS . ' group cannot be renamed or deleted.';
+            case 'EXCEPTION_LAST_ADMIN':
+                return 'At least one active administrator is required.';
             case 'EXCEPTION_DUPLICATE_EMAIL':
                 return 'A user with that email already exists.';
             case 'EXCEPTION_INVALID_EMAIL':

@@ -71,7 +71,11 @@ class UserProvider implements UserProviderInterface
     public function update(User $user): User
     {
         return Lock::exclusive(function () use ($user) {
-            $this->assertUnique($user, $this->read('id', $user->getId()));
+            $stored = $this->read('id', $user->getId());
+            $this->assertUnique($user, $stored);
+            if ($stored->isActive() && !$user->isActive()) {
+                $this->assertNotLastAdministrator($user->getId());
+            }
             $this->store->update($user->getId(), $user->getAttributes());
             return $user;
         });
@@ -110,10 +114,11 @@ class UserProvider implements UserProviderInterface
         // GroupProvider::update and PasskeyProvider::delete calls re-enter the
         // same reentrant lock).
         Lock::exclusive(function () use ($id) {
-            if ($this->exists('id', $id)) {
-                $this->store->delete($id);
-                // Remove the deleted user from every group they belonged to so no
-                // stale membership references are left behind.
+            $this->assertNotLastAdministrator($this->read('id', $id)->getId());
+            $this->store->delete($id);
+            // Remove the deleted user from every group they belonged to so no
+            // stale membership references are left behind.
+            if (GroupProvider::hasInstance()) {
                 $groupProvider = GroupProvider::getInstance();
                 foreach ($groupProvider->readAll() as $group) {
                     if ($group->hasMember($id)) {
@@ -121,18 +126,23 @@ class UserProvider implements UserProviderInterface
                         $groupProvider->update($group);
                     }
                 }
-                // A passkey only means something next to its user, so it goes
-                // too — but only from a store the host actually configured.
-                if (PasskeyProvider::hasInstance()) {
-                    $passkeyProvider = PasskeyProvider::getInstance();
-                    foreach ($passkeyProvider->find('userId', $id) as $passkey) {
-                        $passkeyProvider->delete($passkey->getId());
-                    }
+            }
+            // A passkey only means something next to its user, so it goes
+            // too — but only from a store the host actually configured.
+            if (PasskeyProvider::hasInstance()) {
+                $passkeyProvider = PasskeyProvider::getInstance();
+                foreach ($passkeyProvider->find('userId', $id) as $passkey) {
+                    $passkeyProvider->delete($passkey->getId());
                 }
-            } else {
-                throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
             }
         });
+    }
+
+    private function assertNotLastAdministrator(string $id): void
+    {
+        if (GroupProvider::hasInstance() && GroupProvider::getInstance()->isLastActiveAdministrator($id)) {
+            throw new Exception('EXCEPTION_LAST_ADMIN');
+        }
     }
 
     public function deleteAll(): void

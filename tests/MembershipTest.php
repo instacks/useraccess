@@ -29,8 +29,13 @@ class MembershipTest extends TestCase
         $group->addMember($user->getId());
         $groupProvider->update($group);
 
-        // Also add to the auto-created Administrators group.
+        // Also add to the auto-created Administrators group, which has to keep
+        // another member.
+        $other = new User();
+        $other->setUserName('otheradmin');
+        $other = $userProvider->create($other);
         $admins = $groupProvider->read('displayName', 'Administrators');
+        $admins->addMember($other->getId());
         $admins->addMember($user->getId());
         $groupProvider->update($admins);
 

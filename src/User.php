@@ -319,7 +319,7 @@ class User
 
     public function isAdmin(): bool
     {
-        return $this->isMemberOf('Administrators');
+        return $this->isMemberOf(GroupProvider::ADMINISTRATORS);
     }
 
     public function getLocation(): string

@@ -6,6 +6,9 @@ use Exception;
 
 class GroupProvider implements GroupProviderInterface
 {
+    // Membership in this group is what makes a user an administrator.
+    public const ADMINISTRATORS = 'Administrators';
+
     private static ?self $instance = null;
     private DocumentStore $store;
 
@@ -22,6 +25,13 @@ class GroupProvider implements GroupProviderInterface
             self::$instance->createAdminGroup();
         }
         return self::$instance;
+    }
+
+    // Whether getInstance() has run. UserProvider checks it so that a host which
+    // manages users only does not get a group store it never configured.
+    public static function hasInstance(): bool
+    {
+        return self::$instance !== null;
     }
 
     private function __construct()
@@ -72,7 +82,16 @@ class GroupProvider implements GroupProviderInterface
     public function update(Group $group): Group
     {
         return Lock::exclusive(function () use ($group) {
-            $this->assertUnique($group, $this->read('id', $group->getId()));
+            $stored = $this->read('id', $group->getId());
+            $this->assertUnique($group, $stored);
+            if (self::isAdministrators($stored)) {
+                if ($group->getDisplayName() !== $stored->getDisplayName()) {
+                    throw new Exception('EXCEPTION_BUILTIN_GROUP');
+                }
+                if ($this->activeMembers($group) === [] && $this->activeMembers($stored) !== []) {
+                    throw new Exception('EXCEPTION_LAST_ADMIN');
+                }
+            }
             $this->store->update($group->getId(), $group->getAttributes());
             return $group;
         });
@@ -95,12 +114,40 @@ class GroupProvider implements GroupProviderInterface
     {
         $id = trim(strtolower($id));
         Lock::exclusive(function () use ($id) {
-            if ($this->exists('id', $id)) {
-                $this->store->delete($id);
-            } else {
-                throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
+            $group = $this->read('id', $id);
+            if (self::isAdministrators($group)) {
+                throw new Exception('EXCEPTION_BUILTIN_GROUP');
             }
+            $this->store->delete($group->getId());
         });
+    }
+
+    // Whether deactivating or deleting this user would leave nobody who can
+    // administer the store. UserProvider asks before it does either.
+    public function isLastActiveAdministrator(string $userId): bool
+    {
+        foreach ($this->find('displayName', self::ADMINISTRATORS) as $group) {
+            return $this->activeMembers($group) === [$userId];
+        }
+        return false;
+    }
+
+    private static function isAdministrators(Group $group): bool
+    {
+        return strcasecmp($group->getDisplayName(), self::ADMINISTRATORS) === 0;
+    }
+
+    // The ids of the members who exist and can sign in.
+    private function activeMembers(Group $group): array
+    {
+        $userProvider = UserProvider::getInstance();
+        $active = [];
+        foreach ($group->getMembers() as $id) {
+            if ($userProvider->exists('id', $id) && $userProvider->read('id', $id)->isActive()) {
+                $active[] = $id;
+            }
+        }
+        return $active;
     }
 
     public function deleteAll(): void
@@ -113,9 +160,9 @@ class GroupProvider implements GroupProviderInterface
 
     private function createAdminGroup(): void
     {
-        if (!$this->exists('displayName', 'Administrators')) {
+        if (!$this->exists('displayName', self::ADMINISTRATORS)) {
             $administrators = new Group();
-            $administrators->setDisplayName('Administrators');
+            $administrators->setDisplayName(self::ADMINISTRATORS);
             $this->create($administrators);
         }
     }
