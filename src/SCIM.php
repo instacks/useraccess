@@ -9,6 +9,21 @@ use Throwable;
 class SCIM
 {
     public const MAX_FILTER_RESULTS = 200;
+    // What a list may be filtered by: the SCIM attribute name in lower case and
+    // the attribute the provider stores it under. Anything not listed is
+    // refused, so a filter cannot be used to probe managed fields.
+    private const USER_FILTERS = [
+        'id' => 'id',
+        'username' => 'userName',
+        'displayname' => 'displayName',
+        'name.familyname' => 'familyName',
+        'name.givenname' => 'givenName',
+        'emails' => 'email',
+        'emails.value' => 'email',
+        'email' => 'email',
+        'active' => 'active',
+    ];
+    private const GROUP_FILTERS = ['id' => 'id', 'displayname' => 'displayName'];
 
     private UserProviderInterface $userProvider;
     private GroupProviderInterface $groupProvider;
@@ -241,7 +256,7 @@ class SCIM
 
     public function listUsers(array $options): void
     {
-        $users = $this->findByFilter($this->userProvider, $options);
+        $users = $this->findByFilter($this->userProvider, self::USER_FILTERS, $options);
         $payload = $this->buildListResponse($users, $options);
         $this->emitScim($payload);
     }
@@ -566,7 +581,7 @@ class SCIM
 
     public function listGroups(array $options): void
     {
-        $groups = $this->findByFilter($this->groupProvider, $options);
+        $groups = $this->findByFilter($this->groupProvider, self::GROUP_FILTERS, $options);
         $payload = $this->buildListResponse($groups, $options);
         $this->emitScim($payload);
     }
@@ -840,26 +855,34 @@ class SCIM
     }
 
     // Runs an optional `attribute eq "value"` filter against a provider, or
-    // returns all entries when no filter is supplied.
-    /** @param UserProviderInterface|GroupProviderInterface $provider */
-    private function findByFilter($provider, array $options): array
+    // returns all entries when no filter is supplied. $filters maps the
+    // attributes the client may name to the ones they are stored under.
+    /** @param array<string, string> $filters */
+    private function findByFilter(UserProviderInterface|GroupProviderInterface $provider, array $filters, array $options): array
     {
-        if (array_key_exists('filter', $options) && $options['filter'] !== '') {
-            if (!str_contains($options['filter'], ' eq ')) {
-                $this->throwError(400, "Only the 'attribute eq \"value\"' filter is supported.");
-            }
-            list($attribute, $value) = explode(' eq ', $options['filter'], 2);
-            $attribute = trim($attribute);
-            $value = trim($value);
-            if (str_starts_with($value, '"')) {
-                $value = substr($value, 1);
-            }
-            if (str_ends_with($value, '"')) {
-                $value = substr($value, 0, -1);
-            }
-            return $provider->find($attribute, $value);
+        $filter = $options['filter'] ?? '';
+        if ($filter === '') {
+            return $provider->readAll();
         }
-        return $provider->readAll();
+        if (!is_string($filter) || !preg_match('/^\s*(\S+)\s+eq\s+(\S.*?)\s*$/is', $filter, $matches)) {
+            $this->throwError(400, "Only the 'attribute eq \"value\"' filter is supported.");
+        }
+        $attribute = $filters[strtolower($matches[1])] ?? null;
+        if ($attribute === null) {
+            $this->throwError(400, 'Filtering by that attribute is not supported.');
+        }
+        // A comparison value is a JSON literal (RFC 7644 §3.4.2.2). A single
+        // bare word is accepted as well; anything longer is an expression this
+        // filter does not support.
+        $value = str_starts_with($matches[2], '"') ? json_decode($matches[2]) : $matches[2];
+        if (!is_string($value) || (!str_starts_with($matches[2], '"') && preg_match('/[\s"]/', $value))) {
+            $this->throwError(400, 'The filter value is not a valid string.');
+        }
+        if ($attribute === 'active') {
+            $active = $this->toBool($value);
+            return array_values(array_filter($provider->readAll(), fn($entry): bool => $entry instanceof User && $entry->isActive() === $active));
+        }
+        return $provider->find($attribute, $value);
     }
 
     // Builds a SCIM ListResponse, applying 1-based `startIndex` and `count`
