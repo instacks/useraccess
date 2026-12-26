@@ -3,12 +3,11 @@
 namespace VoltCMS\UserAccess;
 
 use Exception;
-use VoltCMS\FileDB\FileDB;
 
 class UserProvider implements UserProviderInterface
 {
     private static ?self $instance = null;
-    private static FileDB $db;
+    private DocumentStore $store;
 
     public static function getInstance(?array $config = null): self
     {
@@ -19,8 +18,7 @@ class UserProvider implements UserProviderInterface
                 $directory = $config['directory'];
             }
             self::$instance = new self();
-            self::$db = new FileDB($directory);
-            Utils::protectDirectory($directory);
+            self::$instance->store = new DocumentStore($directory);
         }
         return self::$instance;
     }
@@ -38,33 +36,16 @@ class UserProvider implements UserProviderInterface
 
     public function exists(string $attribute, string $value): bool
     {
-        if ($attribute === 'id') {
-            $id = trim(strtolower($value));
-            return !empty(self::$db->read($id));
-        } else {
-            return !empty($this->find($attribute, $value));
-        }
+        return !empty($this->find($attribute, $value));
     }
 
     public function read(string $attribute, string $value): User
     {
-        $value = trim($value);
-        if ($attribute === 'id') {
-            $id = strtolower($value);
-            $result = self::$db->read($id);
-            if (!empty($result)) {
-                return $this->documentToEntry($result[0]);
-            } else {
-                throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
-            }
-        } else {
-            $result = $this->find($attribute, $value);
-            if (count($result) === 1) {
-                return $result[0];
-            } else {
-                throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
-            }
+        $result = $this->find($attribute, $value);
+        if (count($result) !== 1) {
+            throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
         }
+        return $result[0];
     }
 
     public function create(User $user): User
@@ -75,26 +56,21 @@ class UserProvider implements UserProviderInterface
             } elseif (!empty($user->getEmail()) && !empty($this->find('email', $user->getEmail()))) {
                 throw new Exception('EXCEPTION_DUPLICATE_EMAIL');
             } else {
-                $id = self::$db->create($user->getAttributes());
-                return $this->documentToEntry(self::$db->read($id)[0]);
+                return $this->documentToEntry($this->store->create($user->getAttributes()));
             }
         });
     }
 
     public function readAll(): array
     {
-        $items = self::$db->readAll();
-        return $this->documentsToEntries($items);
+        return $this->documentsToEntries($this->store->readAll());
     }
 
-    public function find(string $attributeName, string $attributeValue): array
+    // Exact matches only, but regardless of case; 'id' is looked up like any
+    // other attribute.
+    public function find(string $attribute, string $value): array
     {
-        $attributeName = trim($attributeName);
-        $attributeValue = trim($attributeValue);
-        $items = self::$db->read(null, [
-            $attributeName => $attributeValue,
-        ]);
-        return $this->documentsToEntries($items);
+        return $this->documentsToEntries($this->store->find($attribute, $value));
     }
 
     public function update(User $user): User
@@ -107,7 +83,7 @@ class UserProvider implements UserProviderInterface
                         throw new Exception('EXCEPTION_DUPLICATE_EMAIL');
                     }
                 }
-                self::$db->update($user->getId(), $user->getAttributes());
+                $this->store->update($user->getId(), $user->getAttributes());
                 return $user;
             } else {
                 throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
@@ -124,7 +100,7 @@ class UserProvider implements UserProviderInterface
         // same reentrant lock).
         Lock::exclusive(function () use ($id) {
             if ($this->exists('id', $id)) {
-                self::$db->delete($id);
+                $this->store->delete($id);
                 // Remove the deleted user from every group they belonged to so no
                 // stale membership references are left behind.
                 $groupProvider = GroupProvider::getInstance();
@@ -151,7 +127,7 @@ class UserProvider implements UserProviderInterface
     public function deleteAll(): void
     {
         Lock::exclusive(function () {
-            self::$db->deleteAll();
+            $this->store->deleteAll();
         });
     }
 

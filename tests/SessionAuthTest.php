@@ -40,7 +40,7 @@ class SessionAuthTest extends TestCase
         // The lockout is kept in shared storage, not the session; clear it so
         // the next run does not start locked out.
         $throttle = new LoginThrottle();
-        $throttle->reset($throttle->key('confirmuser'));
+        $throttle->reset($throttle->key('confirmuser', $this->user));
         $this->userProvider->deleteAll();
         self::resetSessionAuth();
         $_SESSION = $this->sessionBackup ?? [];

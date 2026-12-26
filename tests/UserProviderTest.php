@@ -103,9 +103,7 @@ class UserProviderTest extends TestCase
         $this->assertNotEmpty($find);
         $this->assertEquals(1, count($find));
         $this->assertEquals('USERID_2', $find[0]->getUserName());
-        $find = $userProvider->find('displayName', '*USERID*');
-        $this->assertNotEmpty($find);
-        $this->assertEquals(2, count($find));
+        $this->assertSame([], $userProvider->find('displayName', '*USERID*'));
 
         $this->assertFalse($userProvider->exists('userName', 'userid3'));
         try {

@@ -10,7 +10,7 @@ namespace VoltCMS\UserAccess;
 // failure counts to the filesystem (outside any single session), so lockout
 // survives cookie drops and applies to both the session and Basic-auth paths.
 //
-// Records are small JSON files keyed by a hash of "<identifier>|<ip>". After
+// Records are small JSON files named by a hash of the key (see key()). After
 // $maxAttempts failures within $window seconds the key is locked until the
 // window elapses since the last failure; a successful login clears the record.
 class LoginThrottle
@@ -29,14 +29,18 @@ class LoginThrottle
         }
     }
 
-    // Builds the throttle key. REMOTE_ADDR is used deliberately (not the
-    // spoofable X-Forwarded-For) so the lockout cannot be sidestepped by
-    // forging a header.
-    public function key(string $identifier): string
+    // Builds the throttle key. A known account is counted by its id, so that
+    // its name, its e-mail address and every spelling of them share one
+    // counter; only an unknown identifier counts as typed. REMOTE_ADDR is used
+    // deliberately (not the spoofable X-Forwarded-For) so the lockout cannot be
+    // sidestepped by forging a header.
+    public function key(string $identifier, ?User $user = null): string
     {
-        $identifier = trim(strtolower($identifier));
         $ip = $_SERVER['REMOTE_ADDR'] ?? 'cli';
-        return $identifier . '|' . $ip;
+        if ($user !== null && $user->getId() !== '') {
+            return 'user|' . $user->getId() . '|' . $ip;
+        }
+        return 'name|' . trim(strtolower($identifier)) . '|' . $ip;
     }
 
     private function path(string $key): string

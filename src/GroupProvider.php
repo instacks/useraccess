@@ -3,12 +3,11 @@
 namespace VoltCMS\UserAccess;
 
 use Exception;
-use VoltCMS\FileDB\FileDB;
 
 class GroupProvider implements GroupProviderInterface
 {
     private static ?self $instance = null;
-    private static FileDB $db;
+    private DocumentStore $store;
 
     public static function getInstance(?array $config = null): self
     {
@@ -19,8 +18,7 @@ class GroupProvider implements GroupProviderInterface
                 $directory = $config['directory'];
             }
             self::$instance = new self();
-            self::$db = new FileDB($directory);
-            Utils::protectDirectory($directory);
+            self::$instance->store = new DocumentStore($directory);
             self::$instance->createAdminGroup();
         }
         return self::$instance;
@@ -39,35 +37,16 @@ class GroupProvider implements GroupProviderInterface
 
     public function exists(string $attribute, string $value): bool
     {
-        if ($attribute === 'id') {
-            $id = trim(strtolower($value));
-            return !empty(self::$db->read($id));
-        } else {
-            return !empty($this->find($attribute, $value));
-        }
+        return !empty($this->find($attribute, $value));
     }
 
     public function read(string $attribute, string $value): Group
     {
-        if ($attribute === 'id') {
-            $id = trim(strtolower($value));
-            if ($this->exists($attribute, $id)) {
-                return $this->documentToEntry(self::$db->read($id)[0]);
-            } else {
-                throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
-            }
-        } else {
-            if ($this->exists($attribute, $value)) {
-                $result = $this->find($attribute, $value);
-                if (count($result) === 1) {
-                    return $result[0];
-                } else {
-                    throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
-                }
-            } else {
-                throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
-            }
+        $result = $this->find($attribute, $value);
+        if (count($result) !== 1) {
+            throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
         }
+        return $result[0];
     }
 
     public function create(Group $group): Group
@@ -76,33 +55,28 @@ class GroupProvider implements GroupProviderInterface
             if ($this->exists('displayName', $group->getDisplayName())) {
                 throw new Exception('EXCEPTION_GROUP_ALREADY_EXIST');
             } else {
-                $id = self::$db->create($group->getAttributes());
-                return $this->documentToEntry(self::$db->read($id)[0]);
+                return $this->documentToEntry($this->store->create($group->getAttributes()));
             }
         });
     }
 
     public function readAll(): array
     {
-        $items = self::$db->readAll();
-        return $this->documentsToEntries($items);
+        return $this->documentsToEntries($this->store->readAll());
     }
 
-    public function find(string $attributeName, string $attributeValue): array
+    // Exact matches only, but regardless of case; 'id' is looked up like any
+    // other attribute.
+    public function find(string $attribute, string $value): array
     {
-        $attributeName = trim($attributeName);
-        $attributeValue = trim($attributeValue);
-        $items = self::$db->read(null, [
-            $attributeName => $attributeValue,
-        ]);
-        return $this->documentsToEntries($items);
+        return $this->documentsToEntries($this->store->find($attribute, $value));
     }
 
     public function update(Group $group): Group
     {
         return Lock::exclusive(function () use ($group) {
             if ($this->exists('id', $group->getId())) {
-                self::$db->update($group->getId(), $group->getAttributes());
+                $this->store->update($group->getId(), $group->getAttributes());
                 return $group;
             } else {
                 throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
@@ -115,7 +89,7 @@ class GroupProvider implements GroupProviderInterface
         $id = trim(strtolower($id));
         Lock::exclusive(function () use ($id) {
             if ($this->exists('id', $id)) {
-                self::$db->delete($id);
+                $this->store->delete($id);
             } else {
                 throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
             }
@@ -125,17 +99,17 @@ class GroupProvider implements GroupProviderInterface
     public function deleteAll(): void
     {
         Lock::exclusive(function () {
-            self::$db->deleteAll();
-            self::createAdminGroup();
+            $this->store->deleteAll();
+            $this->createAdminGroup();
         });
     }
 
     private function createAdminGroup(): void
     {
-        if (!self::$instance->exists('displayName', 'Administrators')) {
+        if (!$this->exists('displayName', 'Administrators')) {
             $administrators = new Group();
             $administrators->setDisplayName('Administrators');
-            self::$instance->create($administrators);
+            $this->create($administrators);
         }
     }
 

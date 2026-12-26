@@ -165,7 +165,8 @@ class SessionAuth
         $locked = false;
         $userName = trim(strtolower($userName));
         $password = trim($password);
-        $throttleKey = $this->throttle->key($userName);
+        $user = $userName === '' ? null : $this->get($userName);
+        $throttleKey = $this->throttle->key($userName, $user);
         if (!empty($userName) && !empty($password)) {
             if ($this->throttle->isLocked($throttleKey)) {
                 // Too many recent failures for this identifier + IP. Refuse
@@ -174,7 +175,6 @@ class SessionAuth
                 $locked = true;
             } else {
                 $attempted = true;
-                $user = $this->get($userName);
                 if ($user !== null && $user->isActive() && $_SESSION[self::UA_ATTEMPTS] < $this->maxLoginAttempts + 1) {
                     if ($user->verifyPassword($password)) {
                         if (empty($csrfToken) || hash_equals($_SESSION[self::UA_CSRF], $csrfToken)) {
@@ -242,7 +242,7 @@ class SessionAuth
             http_response_code(401);
             return false;
         }
-        $throttleKey = $this->throttle->key($user->getUserName());
+        $throttleKey = $this->throttle->key($user->getUserName(), $user);
         if ($this->throttle->isLocked($throttleKey)) {
             http_response_code(429);
             return false;
