@@ -164,4 +164,22 @@ class LoginThrottleTest extends TestCase
         $this->assertTrue($throttle->isLocked('new'));
     }
 
+    // The lockout is LoginThrottle's alone: a counter in the session would never
+    // run out as long as the browser keeps the session.
+    public function testASessionCanSignInAgainAfterTheLockoutEnded(): void
+    {
+        $user = new User();
+        $user->setUserName('throttled');
+        $user->setPassword('password');
+        $this->userProvider->create($user);
+        $sessionAuth = SessionAuth::getInstance($this->userProvider, $this->groupProvider, throttle: new LoginThrottle(self::DIRECTORY, 2));
+        for ($i = 0; $i < 12; $i++) {
+            $sessionAuth->login('throttled', 'wrong-password', $sessionAuth->getCsrfToken());
+        }
+        $this->assertSame(429, http_response_code());
+        self::emptyDirectory();
+
+        $this->assertTrue($sessionAuth->login('throttled', 'password', $sessionAuth->getCsrfToken()));
+    }
+
 }

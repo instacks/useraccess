@@ -15,7 +15,6 @@ class SessionAuth
     public const UA_USERNAME = 'UA_USERNAME';
     public const UA_DISPLAYNAME = 'UA_DISPLAYNAME';
     public const UA_EMAIL = 'UA_EMAIL';
-    public const UA_ATTEMPTS = 'UA_ATTEMPTS';
     public const UA_REFRESH = 'UA_REFRESH';
     public const UA_CSRF = 'X-CSRF-Token';
     // When the signed-in user last proved who they are (a password or passkey
@@ -99,9 +98,6 @@ class SessionAuth
             if (!array_key_exists(self::UA_EMAIL, $_SESSION)) {
                 $_SESSION[self::UA_EMAIL] = '';
             }
-            if (!array_key_exists(self::UA_ATTEMPTS, $_SESSION)) {
-                $_SESSION[self::UA_ATTEMPTS] = 0;
-            }
             if (!array_key_exists(self::UA_CSRF, $_SESSION)) {
                 $_SESSION[self::UA_CSRF] = bin2hex(random_bytes(32));
             }
@@ -117,9 +113,9 @@ class SessionAuth
                 $_SESSION[self::UA_REFRESH] < self::$instance->now - self::$instance->refreshTime) {
                 $user = self::$instance->getById($_SESSION[self::UA_USERID]);
                 if ($user !== null && $user->isActive()) {
-                    self::$instance->setSessionInfo($user, 0);
+                    self::$instance->setSessionInfo($user);
                 } else {
-                    self::$instance->setSessionInfo(null, 0);
+                    self::$instance->setSessionInfo(null);
                 }
             }
         }
@@ -141,7 +137,7 @@ class SessionAuth
         return count($users) === 1 ? $users[0] : null;
     }
 
-    private function setSessionInfo(?User $user, int $loginAttempts): void
+    private function setSessionInfo(?User $user): void
     {
         if ($user !== null) {
             $_SESSION[self::UA_AUTH] = true;
@@ -157,7 +153,6 @@ class SessionAuth
             $_SESSION[self::UA_EMAIL] = '';
             unset($_SESSION[self::UA_AUTHENTICATED]);
         }
-        $_SESSION[self::UA_ATTEMPTS] = $loginAttempts;
         $_SESSION[self::UA_REFRESH] = self::$instance->now;
         self::$instance->loggedInUser = $user;
     }
@@ -191,13 +186,13 @@ class SessionAuth
                 // Every refusal costs one password check, whatever its reason.
                 if ($user === null) {
                     User::verifyPasswordOfNobody($password);
-                } elseif ($user->verifyPassword($password) && $user->isActive() && $_SESSION[self::UA_ATTEMPTS] < $this->maxLoginAttempts + 1 && $this->getThrottle()->registerSuccess($throttleKey)) {
+                } elseif ($user->verifyPassword($password) && $user->isActive() && $this->getThrottle()->registerSuccess($throttleKey)) {
                     // Prevent session fixation: issue a fresh session id on
                     // privilege change (successful authentication).
                     if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
                         session_regenerate_id(true);
                     }
-                    $this->setSessionInfo($user, 0);
+                    $this->setSessionInfo($user);
                     $this->markAuthenticated($user);
                     $result = true;
                 }
@@ -207,7 +202,7 @@ class SessionAuth
             if ($attempted) {
                 $this->getThrottle()->registerFailure($throttleKey);
             }
-            $this->setSessionInfo(null, $_SESSION[self::UA_ATTEMPTS] + 1);
+            $this->setSessionInfo(null);
             http_response_code($locked ? 429 : 401);
         }
         return $result;
@@ -232,14 +227,14 @@ class SessionAuth
             error_log('Passkey login failed: ' . $e->getMessage());
         }
         if ($user === null) {
-            $this->setSessionInfo(null, $_SESSION[self::UA_ATTEMPTS]);
+            $this->setSessionInfo(null);
             http_response_code(401);
             return false;
         }
         if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
             session_regenerate_id(true);
         }
-        $this->setSessionInfo($user, 0);
+        $this->setSessionInfo($user);
         $this->markAuthenticated($user);
         return true;
     }
@@ -324,7 +319,6 @@ class SessionAuth
         return [
             self::UA_AUTH => $_SESSION[self::UA_AUTH],
             self::UA_USERNAME => $_SESSION[self::UA_USERNAME],
-            self::UA_ATTEMPTS => $_SESSION[self::UA_ATTEMPTS],
             self::UA_REFRESH => $_SESSION[self::UA_REFRESH],
         ];
     }
@@ -339,7 +333,7 @@ class SessionAuth
     public function logout(): void
     {
         if ($this->isLoggedIn()) {
-            $this->setSessionInfo(null, 0);
+            $this->setSessionInfo(null);
         }
     }
 

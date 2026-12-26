@@ -149,7 +149,6 @@ class UserProviderTest extends TestCase
         $this->assertFalse($sessionAuth->login('xxxxx', 'password1_xxx', $sessionAuth->getCsrfToken()));
         $this->assertFalse($sessionAuth->login('userid1.xxx@test.com', 'password1_update', $sessionAuth->getCsrfToken()));
         $this->assertFalse($sessionAuth->isLoggedIn());
-        $this->assertEquals($_SESSION[SessionAuth::UA_ATTEMPTS], 3);
         $this->assertFalse($_SESSION[SessionAuth::UA_AUTH]);
         $this->assertEquals($_SESSION[SessionAuth::UA_USERNAME], '');
         $this->assertTrue($sessionAuth->login('userid1', 'password1_update', $_SESSION[SessionAuth::UA_CSRF]));
@@ -157,7 +156,6 @@ class UserProviderTest extends TestCase
         $this->assertTrue($sessionAuth->isMemberOfGroup('everyone'));
         $this->assertTrue($sessionAuth->isMemberOfGroup('administrators'));
         $this->assertFalse($sessionAuth->isMemberOfGroup('Guests'));
-        $this->assertEquals($_SESSION[SessionAuth::UA_ATTEMPTS], 0);
         $this->assertTrue($_SESSION[SessionAuth::UA_AUTH]);
         $this->assertEquals($_SESSION[SessionAuth::UA_USERNAME], 'userid1');
         $this->assertEquals($_SESSION[SessionAuth::UA_DISPLAYNAME], 'userid1 test');
@@ -170,7 +168,6 @@ class UserProviderTest extends TestCase
 
         $this->assertTrue($sessionAuth->login('userid1.TEST_UPDATE@test.com', 'password1_update', $_SESSION[SessionAuth::UA_CSRF]));
         $this->assertTrue($sessionAuth->isLoggedIn());
-        $this->assertEquals($_SESSION[SessionAuth::UA_ATTEMPTS], 0);
         $this->assertTrue($_SESSION[SessionAuth::UA_AUTH]);
         $this->assertEquals($_SESSION[SessionAuth::UA_USERNAME], 'userid1');
         $this->assertEquals($_SESSION[SessionAuth::UA_DISPLAYNAME], 'userid1 test');
