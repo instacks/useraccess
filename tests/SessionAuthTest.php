@@ -195,4 +195,31 @@ class SessionAuthTest extends TestCase
         $this->assertSame(429, http_response_code());
     }
 
+    public function testTheSessionDescribesTheSignedInUser(): void
+    {
+        $this->assertSame([true, 'confirmuser'], [$_SESSION[SessionAuth::UA_AUTH], $_SESSION[SessionAuth::UA_USERNAME]]);
+        $this->assertSame('confirmuser', $this->sessionAuth->getLoginInfo()[SessionAuth::UA_USERNAME]);
+        $this->sessionAuth->logout();
+
+        $this->assertSame([false, ''], [$_SESSION[SessionAuth::UA_AUTH], $_SESSION[SessionAuth::UA_USERNAME]]);
+        $this->assertNull($this->sessionAuth->getLoggedInUser());
+    }
+
+    public function testAFailedSignInSignsNobodyIn(): void
+    {
+        foreach ([['confirmuser', 'wrong-password'], ['nobody', 'password'], ['nobody@example.com', 'password'], ['', ''], ['confirmuser', '']] as [$userName, $password]) {
+            $this->assertFalse($this->sessionAuth->login($userName, $password, $this->sessionAuth->getCsrfToken()));
+            $this->assertFalse($this->sessionAuth->isLoggedIn());
+            $this->assertSame(401, http_response_code());
+        }
+    }
+
+    public function testGroupMembershipNeedsASignedInUser(): void
+    {
+        $this->assertFalse($this->sessionAuth->isMemberOfGroup(GroupProvider::ADMINISTRATORS));
+        $this->sessionAuth->logout();
+
+        $this->assertFalse($this->sessionAuth->isMemberOfGroup(GroupProvider::ADMINISTRATORS));
+    }
+
 }
