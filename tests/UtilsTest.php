@@ -95,4 +95,51 @@ class UtilsTest extends TestCase
         $this->assertNull(Utils::base64UrlDecode('A'));
     }
 
+    private function sessionAuth(bool $loggedIn, bool $isMember): SessionAuth
+    {
+        $sessionAuth = $this->createStub(SessionAuth::class);
+        $sessionAuth->method('isLoggedIn')->willReturn($loggedIn);
+        $sessionAuth->method('isMemberOfGroup')->willReturn($isMember);
+        return $sessionAuth;
+    }
+
+    public function testAPageForNonMembersIsClosedToMembers(): void
+    {
+        $status = Utils::ACCESS_STATUS_LOGGED_IN_NOT_MEMBER_OF_GROUP;
+
+        $this->assertFalse(Utils::isPageAccessible($this->sessionAuth(true, true), $status, '', 'Team'));
+        $this->assertTrue(Utils::isPageAccessible($this->sessionAuth(true, false), $status, '', 'Team'));
+        $this->assertFalse(Utils::isPageAccessible($this->sessionAuth(false, false), $status, '', 'Team'));
+    }
+
+    public function testAPageForMembersIsClosedToEverybodyElse(): void
+    {
+        $status = Utils::ACCESS_STATUS_LOGGED_IN_MEMBER_OF_GROUP;
+
+        $this->assertTrue(Utils::isPageAccessible($this->sessionAuth(true, true), $status, 'Team', ''));
+        $this->assertFalse(Utils::isPageAccessible($this->sessionAuth(true, false), $status, 'Team', ''));
+        $this->assertFalse(Utils::isPageAccessible($this->sessionAuth(false, false), $status, 'Team', ''));
+    }
+
+    public function testOnlyAPageForEveryoneNeedsNoSignIn(): void
+    {
+        $this->assertTrue(Utils::isPageAccessible($this->sessionAuth(false, false), Utils::ACCESS_STATUS_EVERYONE, '', ''));
+        $this->assertFalse(Utils::isPageAccessible($this->sessionAuth(false, false), Utils::ACCESS_STATUS_LOGGED_IN, '', ''));
+        $this->assertTrue(Utils::isPageAccessible($this->sessionAuth(true, false), Utils::ACCESS_STATUS_LOGGED_IN, '', ''));
+    }
+
+    public function testTheRedirectCarriesTheWholeRequestUriAsOneParameter(): void
+    {
+        $this->assertSame('/login.php?ref=%2Fpage%3Fa%3D1%26b%3D2%23x%0A', Utils::withReference('/login.php', "/page?a=1&b=2#x\n"));
+        $this->assertSame('/login.php?lang=de&ref=%2Fpage', Utils::withReference('/login.php?lang=de', '/page'));
+    }
+
+    // The login page sends the user back there, so it must stay on this site.
+    public function testTheRedirectOnlyRefersToThisSite(): void
+    {
+        $this->assertSame('/login.php?ref=%2Fother.example%2F', Utils::withReference('/login.php', '//other.example/'));
+        $this->assertSame('/login.php?ref=%2Fother.example%2F', Utils::withReference('/login.php', '/\\other.example/'));
+        $this->assertSame('/login.php?ref=%2F', Utils::withReference('/login.php', 'http://other.example/'));
+    }
+
 }

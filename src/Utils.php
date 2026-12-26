@@ -9,7 +9,7 @@ class Utils
     public const ACCESS_STATUS_LOGGED_IN_MEMBER_OF_GROUP = 'logged_in_member_of_group';
     public const ACCESS_STATUS_LOGGED_IN_NOT_MEMBER_OF_GROUP = 'logged_in_not_member_of_group';
 
-    public static function isContentVisible($sessionAuth, $userStatus, $loggedInMemberOfGroup, $loggedInNotMemberOfGroup): bool
+    public static function isContentVisible(SessionAuth $sessionAuth, string $userStatus, string $loggedInMemberOfGroup, string $loggedInNotMemberOfGroup): bool
     {
         if ($userStatus === Utils::ACCESS_STATUS_EVERYONE) {
             return true;
@@ -35,38 +35,56 @@ class Utils
         return false;
     }
 
-    public static function protectPage($sessionAuth, $userStatus, $loggedInMemberOfGroup, $loginRedirect, $forbiddenRedirect, $loginPage, $forbiddenPage): void
+    // Ends the request unless the current user may see the page: with a redirect
+    // to $loginPage or $forbiddenPage when the respective flag is on, else with a
+    // short message. The page the user came for is passed on as 'ref'.
+    public static function protectPage(SessionAuth $sessionAuth, string $userStatus, string $loggedInMemberOfGroup, string $loggedInNotMemberOfGroup, mixed $loginRedirect, mixed $forbiddenRedirect, string $loginPage, string $forbiddenPage): void
     {
-        if ($userStatus === 'everyone') {
+        if (self::isPageAccessible($sessionAuth, $userStatus, $loggedInMemberOfGroup, $loggedInNotMemberOfGroup)) {
             return;
         }
-        $memberOfGroup = ($userStatus === Utils::ACCESS_STATUS_LOGGED_IN_MEMBER_OF_GROUP);
-        $loginRedirect = self::getBoolean($loginRedirect);
-        $forbiddenRedirect = self::getBoolean($forbiddenRedirect);
-        $forbidden = false;
+        $loggedIn = $sessionAuth->isLoggedIn();
+        $target = self::getBoolean($forbiddenRedirect) ? $forbiddenPage : null;
+        if (!$loggedIn && self::getBoolean($loginRedirect)) {
+            $target = $loginPage;
+        }
+        if ($target !== null) {
+            header('Location: ' . self::withReference($target, $_SERVER['REQUEST_URI'] ?? '/'));
+            exit();
+        }
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        http_response_code($loggedIn ? 403 : 401);
+        echo '<h1>Forbidden</h1>';
+        exit();
+    }
+
+    // The rule protectPage() applies.
+    public static function isPageAccessible(SessionAuth $sessionAuth, string $userStatus, string $loggedInMemberOfGroup, string $loggedInNotMemberOfGroup): bool
+    {
+        if ($userStatus === self::ACCESS_STATUS_EVERYONE) {
+            return true;
+        }
         if (!$sessionAuth->isLoggedIn()) {
-            if ($loginRedirect) {
-                header('Location: ' . $loginPage . '?ref=' . $_SERVER['REQUEST_URI']);
-                exit();
-            } else {
-                $forbidden = true;
-            }
-        } else {
-            if ($memberOfGroup && !$sessionAuth->isMemberOfGroup($loggedInMemberOfGroup)) {
-                $forbidden = true;
-            }
+            return false;
         }
-        if ($forbidden) {
-            if ($forbiddenRedirect) {
-                header('Location: ' . $forbiddenPage . '?ref=' . $_SERVER['REQUEST_URI']);
-                exit();
-            } else {
-                ob_end_clean();
-                http_response_code(401);
-                echo '<h1>Forbidden</h1>';
-                exit;
-            }
+        if ($userStatus === self::ACCESS_STATUS_LOGGED_IN_MEMBER_OF_GROUP) {
+            return $sessionAuth->isMemberOfGroup($loggedInMemberOfGroup);
         }
+        if ($userStatus === self::ACCESS_STATUS_LOGGED_IN_NOT_MEMBER_OF_GROUP) {
+            return !$sessionAuth->isMemberOfGroup($loggedInNotMemberOfGroup);
+        }
+        return true;
+    }
+
+    // Adds the page the user came for to the address of $page. Only a path on
+    // this site is passed on, as the login page is going to redirect there:
+    // '//host' and '/\host' would lead a browser somewhere else.
+    public static function withReference(string $page, string $requestUri): string
+    {
+        $reference = str_starts_with($requestUri, '/') ? '/' . ltrim($requestUri, '/\\') : '/';
+        return $page . (str_contains($page, '?') ? '&' : '?') . 'ref=' . rawurlencode($reference);
     }
 
     public static function getRootFolder($relativeDocRoot): string
