@@ -23,6 +23,7 @@ class HeaderAuthTest extends TestCase
         $this->setBasicHeader('alice:secret');
 
         $user = $this->createMock(User::class);
+        $user->method('isActive')->willReturn(true);
         $user->expects($this->once())->method('verifyPassword')->with('secret')->willReturn(true);
 
         $provider = $this->createStub(UserProviderInterface::class);
@@ -37,6 +38,7 @@ class HeaderAuthTest extends TestCase
         $this->setBasicHeader('alice:sec:ret');
 
         $user = $this->createMock(User::class);
+        $user->method('isActive')->willReturn(true);
         // The password after the first colon must be kept intact.
         $user->expects($this->once())->method('verifyPassword')->with('sec:ret')->willReturn(true);
 
@@ -45,6 +47,21 @@ class HeaderAuthTest extends TestCase
         $provider->method('read')->willReturn($user);
 
         $this->assertSame($user, HeaderAuth::checkBasicAuthentication($provider));
+    }
+
+    public function testInactiveUserReturnsNull(): void
+    {
+        $this->setBasicHeader('alice:secret');
+
+        $user = $this->createStub(User::class);
+        $user->method('isActive')->willReturn(false);
+        $user->method('verifyPassword')->willReturn(true);
+
+        $provider = $this->createStub(UserProviderInterface::class);
+        $provider->method('exists')->willReturn(true);
+        $provider->method('read')->willReturn($user);
+
+        $this->assertNull(HeaderAuth::checkBasicAuthentication($provider));
     }
 
     public function testWrongPasswordReturnsNull()
