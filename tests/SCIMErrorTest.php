@@ -79,6 +79,16 @@ class SCIMErrorTest extends TestCase
         return json_decode(ob_get_clean(), true);
     }
 
+    public function testARouteRunsOnce(): void
+    {
+        $provider = $this->createMock(UserProviderInterface::class);
+        $provider->expects($this->once())->method('readAll')->willReturn([]);
+
+        $body = $this->route($this->scim($provider), 'GET', '/scim/users');
+
+        $this->assertSame(0, $body['totalResults']);
+    }
+
     public function testThrowErrorCarriesStatusAndDescription(): void
     {
         $e = $this->assertRefused(418, function () {
