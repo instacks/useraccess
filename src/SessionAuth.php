@@ -188,19 +188,20 @@ class SessionAuth
                 $locked = true;
             } else {
                 $attempted = true;
-                if ($user !== null && $user->isActive() && $_SESSION[self::UA_ATTEMPTS] < $this->maxLoginAttempts + 1) {
-                    if ($user->verifyPassword($password)) {
-                        if (empty($csrfToken) || hash_equals($_SESSION[self::UA_CSRF], $csrfToken)) {
-                            // Prevent session fixation: issue a fresh session id on
-                            // privilege change (successful authentication).
-                            if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
-                                session_regenerate_id(true);
-                            }
-                            $this->setSessionInfo($user, 0);
-                            $this->markAuthenticated($user);
-                            $this->throttle->reset($throttleKey);
-                            $result = true;
+                // Every refusal costs one password check, whatever its reason.
+                if ($user === null) {
+                    User::verifyPasswordOfNobody($password);
+                } elseif ($user->verifyPassword($password) && $user->isActive() && $_SESSION[self::UA_ATTEMPTS] < $this->maxLoginAttempts + 1) {
+                    if (empty($csrfToken) || hash_equals($_SESSION[self::UA_CSRF], $csrfToken)) {
+                        // Prevent session fixation: issue a fresh session id on
+                        // privilege change (successful authentication).
+                        if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
+                            session_regenerate_id(true);
                         }
+                        $this->setSessionInfo($user, 0);
+                        $this->markAuthenticated($user);
+                        $this->throttle->reset($throttleKey);
+                        $result = true;
                     }
                 }
             }

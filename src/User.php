@@ -22,6 +22,9 @@ class User
     // it is rejected rather than accepted with a misleading tail.
     public const PASSWORD_MIN_LENGTH = 8;
     public const PASSWORD_MAX_LENGTH = 72;
+    // A well-formed hash of nothing in particular, checked when there is no real
+    // one, so that response timing does not reveal which accounts exist.
+    private const DUMMY_PASSWORD_HASH = '$2y$12$KicAYtxg.xPBfMWVd9T/Je38Cmw1QcI70kW91CMD9L0zkpaR3YRpy';
     // Names a custom attribute may not take: every key getAttributes() manages
     // plus the SCIM aliases the entity understands. Without this a custom
     // attribute called "passwordHash" would ride the attribute map straight
@@ -168,7 +171,17 @@ class User
 
     public function verifyPassword(string $password): bool
     {
+        if ($this->passwordHash === '') {
+            self::verifyPasswordOfNobody($password);
+            return false;
+        }
         return password_verify(trim($password), $this->passwordHash);
+    }
+
+    // Takes as long as verifyPassword(), for a sign-in that names no user.
+    public static function verifyPasswordOfNobody(string $password): void
+    {
+        password_verify(trim($password), self::DUMMY_PASSWORD_HASH);
     }
 
     public function isMemberOf(string $group): bool

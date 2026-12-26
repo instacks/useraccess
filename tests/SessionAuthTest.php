@@ -91,6 +91,33 @@ class SessionAuthTest extends TestCase
         $this->assertFalse($this->nextRequest()->isLoggedIn());
     }
 
+    private function secondsFor(string $userName): float
+    {
+        $start = microtime(true);
+        $this->sessionAuth->login($userName, 'wrong-password', $this->sessionAuth->getCsrfToken());
+        return microtime(true) - $start;
+    }
+
+    // Refusing a sign-in has to cost a password check whether or not there is a
+    // password to check, or the answer time tells which accounts exist. The
+    // check takes a large part of a second and nothing else here comes close,
+    // so half of it is a safe threshold.
+    public function testRefusingASignInTakesAsLongForEveryAccount(): void
+    {
+        $this->createUser('inactive');
+        $inactive = $this->userProvider->read('userName', 'inactive');
+        $inactive->setActive(false);
+        $this->userProvider->update($inactive);
+        $noPassword = new User();
+        $noPassword->setUserName('nopassword');
+        $this->userProvider->create($noPassword);
+        $known = $this->secondsFor('confirmuser');
+
+        $this->assertGreaterThan($known / 2, $this->secondsFor('nobody'));
+        $this->assertGreaterThan($known / 2, $this->secondsFor('inactive'));
+        $this->assertGreaterThan($known / 2, $this->secondsFor('nopassword'));
+    }
+
     public function testSignInCountsAsARecentAuthentication(): void
     {
         $this->assertTrue(SessionAuth::isRecentlyAuthenticated($this->user, 60));
