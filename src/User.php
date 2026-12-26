@@ -35,11 +35,6 @@ class User
         'active', 'password', 'passwordHash', 'loginAttempts', 'groups',
         'customAttributes',
     ];
-    // What fromSCIM() takes from a client. Everything else, the managed fields
-    // of getAttributes() above all, is only ever set by this library.
-    private const SCIM_ATTRIBUTES = [
-        'userName', 'displayName', 'name', 'emails', 'active', 'password', self::CUSTOM_SCHEMA,
-    ];
     private string $_id = '';
     // $_created / $_modified stay untyped: FileDB stores them as integer
     // timestamps but the entity initializes them to '', and a string type would
@@ -69,8 +64,13 @@ class User
         return $this->userName;
     }
 
+    // The name the user already has always passes: an account stored under an
+    // earlier, looser rule can then still be edited without renaming it.
     public function setUserName(string $userName): void
     {
+        if ($userName !== '' && $userName === $this->userName) {
+            return;
+        }
         if (!preg_match(Sanitizer::REGEX_NAME, $userName)) {
             throw new Exception('EXCEPTION_INVALID_USER_NAME');
         }
@@ -390,68 +390,14 @@ class User
         return $result;
     }
 
+    // Restores a stored document, whose keys are those of getAttributes(). It
+    // was validated when it was written, so what it holds is taken as it is:
+    // tightening a rule must not make existing accounts unreadable. Input from
+    // anywhere else goes through the setters or fromSCIM().
     public function setAttributes(array $attributes): void
     {
-        if (array_key_exists('schemas', $attributes)) {
-            $this->schemas = $attributes['schemas'];
-        }
         if (array_key_exists('_id', $attributes)) {
             $this->_id = $attributes['_id'];
-        }
-        if (array_key_exists('userName', $attributes)) {
-            $this->setUserName($attributes['userName']);
-        }
-        if (array_key_exists('displayName', $attributes)) {
-            $this->setDisplayName($attributes['displayName']);
-        }
-        if (array_key_exists('familyName', $attributes)) {
-            $this->setFamilyName($attributes['familyName']);
-        }
-        if (array_key_exists('givenName', $attributes)) {
-            $this->setGivenName($attributes['givenName']);
-        }
-        if (array_key_exists('name', $attributes) && is_array($attributes['name'])) {
-
-            if (array_key_exists('familyName', $attributes['name'])) {
-                $this->setFamilyName($attributes['name']['familyName']);
-            }
-            if (array_key_exists('givenName', $attributes['name'])) {
-                $this->setGivenName($attributes['name']['givenName']);
-            }
-        }
-        if (array_key_exists('passwordHash', $attributes)) {
-            $this->setPasswordHash($attributes['passwordHash']);
-        } elseif (array_key_exists('password', $attributes)) {
-            $this->setPassword($attributes['password']);
-        }
-        if (array_key_exists('email', $attributes)) {
-            $this->setEmail($attributes['email']);
-        } elseif (array_key_exists('emails', $attributes) && is_array($attributes['emails'])) {
-            if ($attributes['emails'] && count($attributes['emails']) > 0) {
-                $this->setEmail($attributes['emails'][0]['value']);
-            }
-        }
-        if (array_key_exists('active', $attributes)) {
-            $this->setActive($attributes['active']);
-        }
-        if (array_key_exists('loginAttempts', $attributes)) {
-            $this->setLoginAttempts($attributes['loginAttempts']);
-        }
-        // 'customAttributes' is the stored shape (FileDB documents); the
-        // CUSTOM_SCHEMA key is the same map as it arrives over SCIM. Either one
-        // replaces the whole set; omitting both leaves the stored attributes
-        // untouched, so a PUT that says nothing about them does not wipe them.
-        if (array_key_exists('customAttributes', $attributes)) {
-            if (!is_array($attributes['customAttributes'])) {
-                throw new Exception('EXCEPTION_INVALID_ATTRIBUTE_VALUE');
-            }
-            $this->setCustomAttributes($attributes['customAttributes']);
-        }
-        if (array_key_exists(self::CUSTOM_SCHEMA, $attributes)) {
-            if (!is_array($attributes[self::CUSTOM_SCHEMA])) {
-                throw new Exception('EXCEPTION_INVALID_ATTRIBUTE_VALUE');
-            }
-            $this->setCustomAttributes($attributes[self::CUSTOM_SCHEMA]);
         }
         if (array_key_exists('_created', $attributes)) {
             $this->_created = $attributes['_created'];
@@ -459,11 +405,74 @@ class User
         if (array_key_exists('_modified', $attributes)) {
             $this->_modified = $attributes['_modified'];
         }
+        if (array_key_exists('schemas', $attributes)) {
+            $this->schemas = $attributes['schemas'];
+        }
+        if (array_key_exists('userName', $attributes)) {
+            $this->userName = $attributes['userName'];
+        }
+        if (array_key_exists('displayName', $attributes)) {
+            $this->displayName = $attributes['displayName'];
+        }
+        if (array_key_exists('familyName', $attributes)) {
+            $this->familyName = $attributes['familyName'];
+        }
+        if (array_key_exists('givenName', $attributes)) {
+            $this->givenName = $attributes['givenName'];
+        }
+        if (array_key_exists('email', $attributes)) {
+            $this->email = $attributes['email'];
+        }
+        if (array_key_exists('active', $attributes)) {
+            $this->active = $attributes['active'];
+        }
+        if (array_key_exists('passwordHash', $attributes)) {
+            $this->passwordHash = $attributes['passwordHash'];
+        }
+        if (array_key_exists('loginAttempts', $attributes)) {
+            $this->loginAttempts = $attributes['loginAttempts'];
+        }
+        if (array_key_exists('customAttributes', $attributes)) {
+            $this->customAttributes = $attributes['customAttributes'];
+        }
     }
 
+    // Takes over what a client sent, through the validating setters. Only the
+    // attributes named here are read, so a payload never reaches the managed
+    // fields above. An attribute the client leaves out keeps its value.
     public function fromSCIM(array $attributes): void
     {
-        $this->setAttributes(array_intersect_key($attributes, array_flip(self::SCIM_ATTRIBUTES)));
+        if (array_key_exists('userName', $attributes)) {
+            $this->setUserName($attributes['userName']);
+        }
+        if (array_key_exists('displayName', $attributes)) {
+            $this->setDisplayName($attributes['displayName']);
+        }
+        if (array_key_exists('name', $attributes) && is_array($attributes['name'])) {
+            if (array_key_exists('familyName', $attributes['name'])) {
+                $this->setFamilyName($attributes['name']['familyName']);
+            }
+            if (array_key_exists('givenName', $attributes['name'])) {
+                $this->setGivenName($attributes['name']['givenName']);
+            }
+        }
+        if (array_key_exists('emails', $attributes) && is_array($attributes['emails']) && count($attributes['emails']) > 0) {
+            $this->setEmail($attributes['emails'][0]['value']);
+        }
+        if (array_key_exists('password', $attributes)) {
+            $this->setPassword($attributes['password']);
+        }
+        if (array_key_exists('active', $attributes)) {
+            $this->setActive($attributes['active']);
+        }
+        // Replaces the whole set. Omitting it leaves the stored attributes
+        // untouched, so a PUT that says nothing about them does not wipe them.
+        if (array_key_exists(self::CUSTOM_SCHEMA, $attributes)) {
+            if (!is_array($attributes[self::CUSTOM_SCHEMA])) {
+                throw new Exception('EXCEPTION_INVALID_ATTRIBUTE_VALUE');
+            }
+            $this->setCustomAttributes($attributes[self::CUSTOM_SCHEMA]);
+        }
     }
 
 }
