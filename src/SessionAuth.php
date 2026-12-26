@@ -36,14 +36,11 @@ class SessionAuth
     private int $refreshTime = 60;
     private ?LoginThrottle $throttle = null;
 
-    public static function getInstance($userProvider, $groupProvider, $maxLoginAttempts = 10, $refreshTime = 60): SessionAuth
+    // $throttle counts failed sign-ins, for HTTP Basic as well. Without one the
+    // counts are kept in the directory of the user store, with a lockout after
+    // $maxLoginAttempts failures.
+    public static function getInstance(UserProviderInterface $userProvider, GroupProviderInterface $groupProvider, int $maxLoginAttempts = 10, int $refreshTime = 60, ?LoginThrottle $throttle = null): SessionAuth
     {
-        if (empty($userProvider)) {
-            throw new Exception('User Provider cannot be empty');
-        }
-        if (empty($groupProvider)) {
-            throw new Exception('Group Provider cannot be empty');
-        }
         if (self::$instance === null) {
             self::$instance = new self();
             self::$instance->now = time();
@@ -51,10 +48,7 @@ class SessionAuth
             self::$instance->groupProvider = $groupProvider;
             self::$instance->maxLoginAttempts = $maxLoginAttempts;
             self::$instance->refreshTime = $refreshTime;
-            // Shared, session-independent brute-force lockout (keyed by
-            // identifier + client IP) so dropping the session cookie cannot
-            // reset the attempt counter.
-            self::$instance->throttle = new LoginThrottle(null, $maxLoginAttempts);
+            self::$instance->throttle = $throttle;
             self::$instance->startSession();
         }
         return self::$instance;
@@ -69,6 +63,13 @@ class SessionAuth
     public function __wakeup(): void
     {
         throw new Exception('Cannot unserialize SessionAuth');
+    }
+
+    // The lockout SessionAuth applies, for the other ways to sign in. Set up on
+    // first use, as most requests carry no password.
+    public function getThrottle(): LoginThrottle
+    {
+        return $this->throttle ??= LoginThrottle::forUserProvider($this->userProvider, $this->maxLoginAttempts);
     }
 
     private function startSession(): void
@@ -178,9 +179,9 @@ class SessionAuth
         $userName = trim(strtolower($userName));
         $password = trim($password);
         $user = $userName === '' ? null : $this->findUser($userName);
-        $throttleKey = $this->throttle->key($userName, $user);
+        $throttleKey = $this->getThrottle()->key($userName, $user);
         if (!empty($userName) && !empty($password)) {
-            if ($this->throttle->isLocked($throttleKey)) {
+            if ($this->getThrottle()->isLocked($throttleKey)) {
                 // Too many recent failures for this identifier + IP. Refuse
                 // without checking the password (shared storage means this
                 // holds even for a request that dropped the session cookie).
@@ -198,14 +199,14 @@ class SessionAuth
                     }
                     $this->setSessionInfo($user, 0);
                     $this->markAuthenticated($user);
-                    $this->throttle->reset($throttleKey);
+                    $this->getThrottle()->reset($throttleKey);
                     $result = true;
                 }
             }
         }
         if (!$result) {
             if ($attempted) {
-                $this->throttle->registerFailure($throttleKey);
+                $this->getThrottle()->registerFailure($throttleKey);
             }
             $this->setSessionInfo(null, $_SESSION[self::UA_ATTEMPTS] + 1);
             http_response_code($locked ? 429 : 401);
@@ -260,17 +261,17 @@ class SessionAuth
             http_response_code(401);
             return false;
         }
-        $throttleKey = $this->throttle->key($user->getUserName(), $user);
-        if ($this->throttle->isLocked($throttleKey)) {
+        $throttleKey = $this->getThrottle()->key($user->getUserName(), $user);
+        if ($this->getThrottle()->isLocked($throttleKey)) {
             http_response_code(429);
             return false;
         }
         if ($user->verifyPassword($password)) {
-            $this->throttle->reset($throttleKey);
+            $this->getThrottle()->reset($throttleKey);
             $this->markAuthenticated($user);
             return true;
         }
-        $this->throttle->registerFailure($throttleKey);
+        $this->getThrottle()->registerFailure($throttleKey);
         http_response_code(401);
         return false;
     }

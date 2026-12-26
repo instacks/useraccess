@@ -3,6 +3,7 @@
 use PHPUnit\Framework\TestCase;
 use VoltCMS\UserAccess\Group;
 use VoltCMS\UserAccess\GroupProviderInterface;
+use VoltCMS\UserAccess\LoginThrottle;
 use VoltCMS\UserAccess\SCIM;
 use VoltCMS\UserAccess\SCIMException;
 use VoltCMS\UserAccess\SessionAuth;
@@ -116,6 +117,8 @@ class SCIMErrorTest extends TestCase
 
     public function testRouterRefusesAnUnauthenticatedRequest(): void
     {
+        SessionAuth::getInstance($this->createStub(UserProviderInterface::class), $this->createStub(GroupProviderInterface::class), throttle: new LoginThrottle('tests/data/throttle'));
+
         $body = $this->route($this->scim(null, null, true), 'GET', '/scim/users');
 
         $this->assertSame(401, http_response_code());

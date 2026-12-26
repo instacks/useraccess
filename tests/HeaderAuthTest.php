@@ -2,6 +2,7 @@
 
 use \PHPUnit\Framework\TestCase;
 use \VoltCMS\UserAccess\HeaderAuth;
+use VoltCMS\UserAccess\LoginThrottle;
 use \VoltCMS\UserAccess\UserProviderInterface;
 use \VoltCMS\UserAccess\User;
 
@@ -30,7 +31,7 @@ class HeaderAuthTest extends TestCase
         $provider->method('exists')->willReturn(true);
         $provider->method('read')->willReturn($user);
 
-        $this->assertSame($user, HeaderAuth::checkBasicAuthentication($provider));
+        $this->assertSame($user, HeaderAuth::checkBasicAuthentication($provider, new LoginThrottle('tests/data/throttle')));
     }
 
     public function testPasswordContainingColonIsPreserved()
@@ -46,7 +47,7 @@ class HeaderAuthTest extends TestCase
         $provider->method('exists')->willReturn(true);
         $provider->method('read')->willReturn($user);
 
-        $this->assertSame($user, HeaderAuth::checkBasicAuthentication($provider));
+        $this->assertSame($user, HeaderAuth::checkBasicAuthentication($provider, new LoginThrottle('tests/data/throttle')));
     }
 
     public function testInactiveUserReturnsNull(): void
@@ -61,7 +62,7 @@ class HeaderAuthTest extends TestCase
         $provider->method('exists')->willReturn(true);
         $provider->method('read')->willReturn($user);
 
-        $this->assertNull(HeaderAuth::checkBasicAuthentication($provider));
+        $this->assertNull(HeaderAuth::checkBasicAuthentication($provider, new LoginThrottle('tests/data/throttle')));
     }
 
     public function testWrongPasswordReturnsNull()
@@ -75,7 +76,7 @@ class HeaderAuthTest extends TestCase
         $provider->method('exists')->willReturn(true);
         $provider->method('read')->willReturn($user);
 
-        $this->assertNull(HeaderAuth::checkBasicAuthentication($provider));
+        $this->assertNull(HeaderAuth::checkBasicAuthentication($provider, new LoginThrottle('tests/data/throttle')));
     }
 
     public function testMalformedHeaderWithoutColonReturnsNullAndDoesNotQueryProvider()
@@ -86,7 +87,7 @@ class HeaderAuthTest extends TestCase
         $provider->expects($this->never())->method('exists');
         $provider->expects($this->never())->method('read');
 
-        $this->assertNull(HeaderAuth::checkBasicAuthentication($provider));
+        $this->assertNull(HeaderAuth::checkBasicAuthentication($provider, new LoginThrottle('tests/data/throttle')));
     }
 
     public function testNonBasicSchemeReturnsNull()
@@ -97,7 +98,7 @@ class HeaderAuthTest extends TestCase
         $provider->expects($this->never())->method('exists');
         $provider->expects($this->never())->method('read');
 
-        $this->assertNull(HeaderAuth::checkBasicAuthentication($provider));
+        $this->assertNull(HeaderAuth::checkBasicAuthentication($provider, new LoginThrottle('tests/data/throttle')));
     }
 
     public function testUnknownUserReturnsNull()
@@ -108,7 +109,7 @@ class HeaderAuthTest extends TestCase
         $provider->method('exists')->willReturn(false);
         $provider->expects($this->never())->method('read');
 
-        $this->assertNull(HeaderAuth::checkBasicAuthentication($provider));
+        $this->assertNull(HeaderAuth::checkBasicAuthentication($provider, new LoginThrottle('tests/data/throttle')));
     }
 
 }

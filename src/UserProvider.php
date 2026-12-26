@@ -35,6 +35,13 @@ class UserProvider implements UserProviderInterface
         throw new Exception('Cannot unserialize Object');
     }
 
+    // Where the user files are. The sign-in throttle keeps its records in a
+    // subdirectory unless it is given a place of its own.
+    public function getDirectory(): string
+    {
+        return $this->store->getDirectory();
+    }
+
     public function exists(string $attribute, string $value): bool
     {
         return !empty($this->find($attribute, $value));

@@ -2,13 +2,13 @@
 
 namespace VoltCMS\UserAccess;
 
+use Exception;
+
 // Shared-storage brute-force lockout keyed by identifier + client IP.
 //
-// The per-session attempt counter in SessionAuth is trivially bypassed: an
-// attacker who never sends the session cookie gets a fresh counter on every
-// request, and HTTP Basic auth has no counter at all. LoginThrottle persists
-// failure counts to the filesystem (outside any single session), so lockout
-// survives cookie drops and applies to both the session and Basic-auth paths.
+// A counter in the session would start over for every client that drops the
+// session cookie, and HTTP Basic has no session at all. LoginThrottle persists
+// failure counts to the filesystem, so one lockout covers both paths.
 //
 // Records are small JSON files named by a hash of the key (see key()). After
 // $maxAttempts failures within $window seconds the key is locked until the
@@ -19,14 +19,27 @@ class LoginThrottle
     private int $maxAttempts;
     private int $window;
 
-    public function __construct(?string $directory = null, int $maxAttempts = 10, int $window = 900)
+    // $directory must not be shared with other applications: whoever can write
+    // to it can lift a lockout.
+    public function __construct(string $directory, int $maxAttempts = 10, int $window = 900)
     {
-        $this->directory = $directory ?: (sys_get_temp_dir() . '/voltcms_useraccess_throttle');
+        $this->directory = rtrim($directory, '/');
         $this->maxAttempts = max(1, $maxAttempts);
         $this->window = max(1, $window);
         if (!is_dir($this->directory)) {
             @mkdir($this->directory, 0700, true);
         }
+        Utils::protectDirectory($this->directory);
+    }
+
+    // The throttle used unless the host passes its own: in the directory of the
+    // user store, which is private to this installation.
+    public static function forUserProvider(UserProviderInterface $userProvider, int $maxAttempts = 10): self
+    {
+        if (!$userProvider instanceof UserProvider) {
+            throw new Exception('A user provider without a data directory needs a LoginThrottle with one');
+        }
+        return new self($userProvider->getDirectory() . '/.throttle', $maxAttempts);
     }
 
     // Builds the throttle key. A known account is counted by its id, so that
@@ -45,7 +58,7 @@ class LoginThrottle
 
     private function path(string $key): string
     {
-        return rtrim($this->directory, '/') . '/ua_throttle_' . hash('sha256', $key) . '.json';
+        return $this->directory . '/' . hash('sha256', $key) . '.json';
     }
 
     private function read(string $key): array

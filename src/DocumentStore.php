@@ -39,6 +39,12 @@ class DocumentStore
         $this->directory = $directory;
         $this->restore = $restore;
         Utils::protectDirectory($directory);
+        Lock::addDirectory($directory);
+    }
+
+    public function getDirectory(): string
+    {
+        return $this->directory;
     }
 
     // The entity with this id, or null. Ids become file names, so anything but

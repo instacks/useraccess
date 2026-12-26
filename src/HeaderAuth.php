@@ -6,7 +6,7 @@ use Exception;
 
 class HeaderAuth
 {
-    public static function checkBasicAuthentication(UserProviderInterface $userProvider, ?LoginThrottle $throttle = null): ?User
+    public static function checkBasicAuthentication(UserProviderInterface $userProvider, LoginThrottle $throttle): ?User
     {
         $authorizationHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
         if ($authorizationHeader === '') {
@@ -29,7 +29,6 @@ class HeaderAuth
         // Shared brute-force lockout: HTTP Basic has no session to carry a
         // counter, so without this an attacker could retry credentials without
         // limit. Keyed by account + client IP.
-        $throttle = $throttle ?? new LoginThrottle();
         $throttleKey = $throttle->key($userName, $user);
         if ($throttle->isLocked($throttleKey)) {
             // Still burn a dummy verify so a locked account is not

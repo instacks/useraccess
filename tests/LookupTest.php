@@ -126,14 +126,14 @@ class LookupTest extends TestCase
         }
         $_SERVER['HTTP_AUTHORIZATION'] = 'Basic ' . base64_encode('boss:password');
 
-        $this->assertNull(HeaderAuth::checkBasicAuthentication($this->userProvider, new LoginThrottle(null, self::MAX_LOGIN_ATTEMPTS)));
+        $this->assertNull(HeaderAuth::checkBasicAuthentication($this->userProvider, $sessionAuth->getThrottle()));
     }
 
     public function testBasicSignInNeedsTheExactUserName(): void
     {
         $_SERVER['HTTP_AUTHORIZATION'] = 'Basic ' . base64_encode('bos*:password');
 
-        $this->assertNull(HeaderAuth::checkBasicAuthentication($this->userProvider));
+        $this->assertNull(HeaderAuth::checkBasicAuthentication($this->userProvider, new LoginThrottle('tests/data/throttle')));
     }
 
 }

@@ -130,7 +130,7 @@ class SCIM
         $this->loggedInUser = $this->sessionAuth->getLoggedInUser();
         $method = 'session';
         if (!$this->loggedInUser) {
-            $this->loggedInUser = HeaderAuth::checkBasicAuthentication($this->userProvider);
+            $this->loggedInUser = HeaderAuth::checkBasicAuthentication($this->userProvider, $this->sessionAuth->getThrottle());
             $method = 'basic';
         }
         if ($this->loggedInUser) {
