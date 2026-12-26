@@ -9,6 +9,9 @@ class SessionAuth
     public const HTTP_REFERER = 'HTTP_REFERER';
     public const HTTP_X_CSRF_TOKEN = 'HTTP_X_CSRF_TOKEN';
     public const UA_AUTH = 'UA_AUTH';
+    // Whose session it is. The name and e-mail address beside it are only for
+    // display: both can change hands, the id cannot.
+    public const UA_USERID = 'UA_USERID';
     public const UA_USERNAME = 'UA_USERNAME';
     public const UA_DISPLAYNAME = 'UA_DISPLAYNAME';
     public const UA_EMAIL = 'UA_EMAIL';
@@ -83,6 +86,9 @@ class SessionAuth
             if (!array_key_exists(self::UA_AUTH, $_SESSION)) {
                 $_SESSION[self::UA_AUTH] = false;
             }
+            if (!array_key_exists(self::UA_USERID, $_SESSION)) {
+                $_SESSION[self::UA_USERID] = '';
+            }
             if (!array_key_exists(self::UA_USERNAME, $_SESSION)) {
                 $_SESSION[self::UA_USERNAME] = '';
             }
@@ -108,7 +114,7 @@ class SessionAuth
             // refresh logged in user if last refresh time is too old
             if ($_SESSION[self::UA_AUTH] === true &&
                 $_SESSION[self::UA_REFRESH] < self::$instance->now - self::$instance->refreshTime) {
-                $user = self::$instance->get($_SESSION[self::UA_USERNAME]);
+                $user = self::$instance->getById($_SESSION[self::UA_USERID]);
                 if ($user !== null && $user->isActive()) {
                     self::$instance->setSessionInfo($user, 0);
                 } else {
@@ -116,6 +122,11 @@ class SessionAuth
                 }
             }
         }
+    }
+
+    private function getById(string $id): ?User
+    {
+        return $id !== '' && $this->userProvider->exists('id', $id) ? $this->userProvider->read('id', $id) : null;
     }
 
     private function get(string $userName): ?User
@@ -143,11 +154,13 @@ class SessionAuth
     {
         if ($user !== null) {
             $_SESSION[self::UA_AUTH] = true;
+            $_SESSION[self::UA_USERID] = $user->getId();
             $_SESSION[self::UA_USERNAME] = $user->getUserName();
             $_SESSION[self::UA_DISPLAYNAME] = $user->getDisplayName();
             $_SESSION[self::UA_EMAIL] = $user->getEmail();
         } else {
             $_SESSION[self::UA_AUTH] = false;
+            $_SESSION[self::UA_USERID] = '';
             $_SESSION[self::UA_USERNAME] = '';
             $_SESSION[self::UA_DISPLAYNAME] = '';
             $_SESSION[self::UA_EMAIL] = '';
@@ -340,7 +353,7 @@ class SessionAuth
             if ($this->loggedInUser !== null) {
                 return $this->loggedInUser;
             } else {
-                return $this->get($_SESSION[self::UA_USERNAME]);
+                return $this->getById($_SESSION[self::UA_USERID]);
             }
         } else {
             return null;

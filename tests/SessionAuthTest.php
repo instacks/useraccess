@@ -52,6 +52,45 @@ class SessionAuthTest extends TestCase
         $instance->setValue(null, null);
     }
 
+    // Starts over as the next request of the same browser session would.
+    private function nextRequest(): SessionAuth
+    {
+        self::resetSessionAuth();
+        $this->sessionAuth = SessionAuth::getInstance($this->userProvider, GroupProvider::getInstance(), self::MAX_LOGIN_ATTEMPTS);
+        return $this->sessionAuth;
+    }
+
+    private function createUser(string $userName, string $email = ''): User
+    {
+        $user = new User();
+        $user->setUserName($userName);
+        $user->setEmail($email);
+        $user->setPassword('password');
+        return $this->userProvider->create($user);
+    }
+
+    public function testSessionFollowsTheUserThroughARename(): void
+    {
+        $this->user->setUserName('renamed');
+        $this->userProvider->update($this->user);
+        $this->createUser('confirmuser');
+
+        $this->assertSame($this->user->getId(), $this->nextRequest()->getLoggedInUser()?->getId());
+        // The periodic refresh has to agree, and pick up the new name.
+        $_SESSION[SessionAuth::UA_REFRESH] = 0;
+        $this->assertSame($this->user->getId(), $this->nextRequest()->getLoggedInUser()?->getId());
+        $this->assertSame('renamed', $_SESSION[SessionAuth::UA_USERNAME]);
+    }
+
+    public function testSessionEndsWhenTheUserIsGoneEvenIfTheNameIsTakenAgain(): void
+    {
+        $this->userProvider->delete($this->user->getId());
+        $this->createUser('confirmuser');
+        $_SESSION[SessionAuth::UA_REFRESH] = 0;
+
+        $this->assertFalse($this->nextRequest()->isLoggedIn());
+    }
+
     public function testSignInCountsAsARecentAuthentication(): void
     {
         $this->assertTrue(SessionAuth::isRecentlyAuthenticated($this->user, 60));
