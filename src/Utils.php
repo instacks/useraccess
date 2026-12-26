@@ -51,7 +51,7 @@ class Utils
             $target = $loginPage;
         }
         if ($target !== null) {
-            header('Location: ' . self::withReference($target, $_SERVER['REQUEST_URI'] ?? '/'));
+            header('Location: ' . self::withReference($target, self::getServerVariable('REQUEST_URI') ?: '/'));
             exit();
         }
         while (ob_get_level() > 0) {
@@ -89,9 +89,9 @@ class Utils
         return $page . (str_contains($page, '?') ? '&' : '?') . 'ref=' . rawurlencode($reference);
     }
 
-    public static function getRootFolder($relativeDocRoot): string
+    public static function getRootFolder(string $relativeDocRoot): string
     {
-        if ($relativeDocRoot == '') {
+        if ($relativeDocRoot === '') {
             $relativeDocRoot = '.';
         } elseif ($relativeDocRoot[strlen($relativeDocRoot) - 1] === '/') {
             $relativeDocRoot = substr($relativeDocRoot, 0, -1);
@@ -99,26 +99,18 @@ class Utils
         return $relativeDocRoot;
     }
 
-    public static function getDirectory($subfolder, $relativeDocRoot): string
+    // The path of $subfolder below $relativeDocRoot with a trailing slash. Of a
+    // full URL only the path counts.
+    public static function getDirectory(string $subfolder, string $relativeDocRoot): string
     {
-        $directory = '';
         if (str_starts_with($subfolder, 'http://') || str_starts_with($subfolder, 'https://')) {
-            $subfolder = substr($subfolder, strpos($subfolder, '/', 8));
+            $subfolder = (string) parse_url($subfolder, PHP_URL_PATH);
         }
-        if ($subfolder[0] === '/') {
-            $subfolder = substr($subfolder, 1);
-        }
-        if ($subfolder[strlen($subfolder) - 1] !== '/') {
-            $subfolder = $subfolder . '/';
-        }
-        if ($subfolder === '/') {
-            $subfolder = '';
-        }
-        $directory = $relativeDocRoot . $subfolder;
-        return $directory;
+        $subfolder = trim($subfolder, '/');
+        return $relativeDocRoot . ($subfolder === '' ? '' : $subfolder . '/');
     }
 
-    public static function getDefault(&$value, $default = null): mixed
+    public static function getDefault(mixed &$value, mixed $default = null): mixed
     {
         return !empty($value) ? $value : $default;
     }
@@ -162,6 +154,13 @@ class Utils
         return $decoded === false ? null : $decoded;
     }
 
+    // An entry of $_SERVER, '' when it is missing.
+    public static function getServerVariable(string $name): string
+    {
+        $value = $_SERVER[$name] ?? '';
+        return is_scalar($value) ? (string) $value : '';
+    }
+
     // Says that this application is only reachable through a proxy that sets
     // X-Forwarded-Proto or X-Forwarded-SSL itself and drops what the client sent.
     // Off by default, because anyone can send these headers to a server that is
@@ -176,20 +175,20 @@ class Utils
     // URLs and SCIM::setHttpsPolicy().
     public static function isHttps(): bool
     {
-        $https = strtolower($_SERVER['HTTPS'] ?? '');
+        $https = strtolower(self::getServerVariable('HTTPS'));
         if ($https !== '' && $https !== 'off') {
             return true;
         }
         return self::$trustForwardedHeaders
-            && (strtolower($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' || strtolower($_SERVER['HTTP_X_FORWARDED_SSL'] ?? '') === 'on');
+            && (strtolower(self::getServerVariable('HTTP_X_FORWARDED_PROTO')) === 'https' || strtolower(self::getServerVariable('HTTP_X_FORWARDED_SSL')) === 'on');
     }
 
     // The address the application is reached under, with a trailing slash. Built
     // from the request, so only good for links in its response.
     public static function getBaseUrl(): string
     {
-        return (self::isHttps() ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost')
-            . str_replace('index.php', '', $_SERVER['SCRIPT_NAME'] ?? '/');
+        return (self::isHttps() ? 'https' : 'http') . '://' . (self::getServerVariable('HTTP_HOST') ?: 'localhost')
+            . str_replace('index.php', '', self::getServerVariable('SCRIPT_NAME') ?: '/');
     }
 
     // Best-effort defense-in-depth for flat-file data directories: drops a

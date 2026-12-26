@@ -78,6 +78,7 @@ class PasskeyAuth
     private UserProviderInterface $userProvider;
     private PasskeyProviderInterface $passkeyProvider;
     private PublicKeyCredentialRpEntity $relyingParty;
+    /** @var int<1, max> */
     private int $timeout;
     private int $reauthenticationWindow = self::DEFAULT_REAUTHENTICATION_WINDOW;
     private SerializerInterface $serializer;
@@ -89,6 +90,7 @@ class PasskeyAuth
     // "https://admin.example.com:8443"). Neither is derived from the request:
     // the Host header is client-controlled, and trusting it would undo the
     // phishing resistance passkeys exist for.
+    /** @param array<string> $allowedOrigins */
     public function __construct(UserProviderInterface $userProvider, PasskeyProviderInterface $passkeyProvider, string $rpId, string $rpName, array $allowedOrigins, int $timeout = self::DEFAULT_TIMEOUT)
     {
         // Fail with instructions rather than an "unknown class" fatal further
@@ -99,7 +101,7 @@ class PasskeyAuth
         $rpId = trim(strtolower($rpId));
         $origins = [];
         foreach ($allowedOrigins as $origin) {
-            $origin = trim((string) $origin);
+            $origin = trim($origin);
             if ($origin !== '') {
                 $origins[] = $origin;
             }
@@ -161,6 +163,7 @@ class PasskeyAuth
     // refuses to register the same authenticator twice. Throws
     // EXCEPTION_PASSKEY_REAUTHENTICATION_REQUIRED unless $user signed in or
     // confirmed their password (SessionAuth::confirmPassword()) recently.
+    /** @return array<string, mixed> */
     public function getRegistrationOptions(User $user): array
     {
         if (!SessionAuth::isRecentlyAuthenticated($user, $this->reauthenticationWindow)) {
@@ -204,7 +207,7 @@ class PasskeyAuth
         $options = $this->takeCeremony(self::CEREMONY_REGISTRATION, $user->getId(), PublicKeyCredentialCreationOptions::class);
         try {
             $credential = $this->serializer->deserialize($response, PublicKeyCredential::class, 'json');
-            if (!$credential instanceof PublicKeyCredential || !$credential->response instanceof AuthenticatorAttestationResponse) {
+            if (!$credential->response instanceof AuthenticatorAttestationResponse) {
                 throw new Exception('The response is not a passkey registration.');
             }
             $validator = AuthenticatorAttestationResponseValidator::create($this->ceremonyStepManagerFactory->creationCeremony());
@@ -221,6 +224,7 @@ class PasskeyAuth
 
     // Starts a passkey sign-in and returns the options for
     // navigator.credentials.get().
+    /** @return array<string, mixed> */
     public function getLoginOptions(): array
     {
         $options = PublicKeyCredentialRequestOptions::create(
@@ -250,7 +254,7 @@ class PasskeyAuth
     {
         try {
             $credential = $this->serializer->deserialize($response, PublicKeyCredential::class, 'json');
-            if (!$credential instanceof PublicKeyCredential || !$credential->response instanceof AuthenticatorAssertionResponse) {
+            if (!$credential->response instanceof AuthenticatorAssertionResponse) {
                 throw new Exception('The response is not a passkey assertion.');
             }
             $passkeys = $this->passkeyProvider->find('credentialId', Utils::base64UrlEncode($credential->rawId));
@@ -282,6 +286,7 @@ class PasskeyAuth
     }
 
     // $user's passkeys, oldest first.
+    /** @return list<Passkey> */
     public function getPasskeys(User $user): array
     {
         $passkeys = $this->passkeyProvider->find('userId', $user->getId());
@@ -318,38 +323,59 @@ class PasskeyAuth
     // form the browser expects. Registration and sign-in have a slot each; a
     // new ceremony of the same kind replaces the old one, so only the latest
     // challenge is honored.
+    /** @return array<string, mixed> */
     private function startCeremony(string $type, string $userId, PublicKeyCredentialOptions $options): array
     {
         $this->requireSession();
         $json = $this->serializer->serialize($options, 'json', [AbstractObjectNormalizer::SKIP_NULL_VALUES => true]);
-        $_SESSION[self::SESSION_KEY][$type] = [
+        $ceremonies = self::ceremonies();
+        $ceremonies[$type] = [
             'userId' => $userId,
             'options' => $json,
             'expires' => time() + (int) ceil($this->timeout / 1000),
         ];
-        return json_decode($json, true);
+        $_SESSION[self::SESSION_KEY] = $ceremonies;
+        /** @var array<string, mixed> $optionsForBrowser */
+        $optionsForBrowser = json_decode($json, true);
+        return $optionsForBrowser;
     }
 
     // Takes the pending ceremony of $type out of the session and returns its
     // options. It is spent whatever happens next, so each challenge can be
     // answered once. A registration started for one user cannot be finished
     // for another.
+    /**
+     * @template T of PublicKeyCredentialOptions
+     * @param class-string<T> $optionsClass
+     * @return T
+     */
     private function takeCeremony(string $type, string $userId, string $optionsClass): PublicKeyCredentialOptions
     {
         $this->requireSession();
-        $ceremony = $_SESSION[self::SESSION_KEY][$type] ?? null;
-        unset($_SESSION[self::SESSION_KEY][$type]);
-        if (!is_array($ceremony) || ($ceremony['userId'] ?? null) !== $userId || (int) ($ceremony['expires'] ?? 0) < time()) {
+        $ceremonies = self::ceremonies();
+        $ceremony = $ceremonies[$type] ?? null;
+        unset($ceremonies[$type]);
+        $_SESSION[self::SESSION_KEY] = $ceremonies;
+        if ($ceremony === null || $ceremony['userId'] !== $userId || $ceremony['expires'] < time()) {
             throw new Exception('EXCEPTION_PASSKEY_CEREMONY_MISSING');
         }
         return $this->serializer->deserialize($ceremony['options'], $optionsClass, 'json');
+    }
+
+    // The pending ceremonies by type.
+    /** @return array<string, array{userId: string, options: string, expires: int}> */
+    private static function ceremonies(): array
+    {
+        /** @var array<string, array{userId: string, options: string, expires: int}> $ceremonies */
+        $ceremonies = $_SESSION[self::SESSION_KEY] ?? [];
+        return $ceremonies;
     }
 
     // The challenge has to survive between the options request and the
     // response; without a session there is nowhere to keep it.
     private function requireSession(): void
     {
-        if (!isset($_SESSION) || !is_array($_SESSION)) {
+        if (!isset($_SESSION)) {
             throw new Exception('Passkeys need an active session; call SessionAuth::getInstance() first');
         }
     }

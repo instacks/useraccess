@@ -26,9 +26,7 @@ class SessionAuth
 
     private static ?SessionAuth $instance = null;
 
-    private int $now = 0;
-    private ?UserProviderInterface $userProvider = null;
-    private ?GroupProviderInterface $groupProvider = null;
+    private UserProviderInterface $userProvider;
     private ?User $loggedInUser = null;
     private int $maxLoginAttempts = 10;
     private int $refreshTime = 0;
@@ -39,14 +37,13 @@ class SessionAuth
     // counts are kept in the directory of the user store, with a lockout after
     // $maxLoginAttempts failures. Every request checks that the user still
     // exists, is active and has the same password; a $refreshTime above 0 lets
-    // isLoggedIn() rely on the last check for that many seconds.
+    // isLoggedIn() rely on the last check for that many seconds. The group
+    // provider is only asked for so that the host sets it up first: membership
+    // checks go through its singleton.
     public static function getInstance(UserProviderInterface $userProvider, GroupProviderInterface $groupProvider, int $maxLoginAttempts = 10, int $refreshTime = 0, ?LoginThrottle $throttle = null): SessionAuth
     {
         if (self::$instance === null) {
-            self::$instance = new self();
-            self::$instance->now = time();
-            self::$instance->userProvider = $userProvider;
-            self::$instance->groupProvider = $groupProvider;
+            self::$instance = new self($userProvider);
             self::$instance->maxLoginAttempts = $maxLoginAttempts;
             self::$instance->refreshTime = $refreshTime;
             self::$instance->throttle = $throttle;
@@ -55,8 +52,10 @@ class SessionAuth
         return self::$instance;
     }
 
-    private function __construct()
-    {}
+    private function __construct(UserProviderInterface $userProvider)
+    {
+        $this->userProvider = $userProvider;
+    }
 
     private function __clone(): void
     {}
@@ -110,14 +109,14 @@ class SessionAuth
             if (!array_key_exists(self::UA_CSRF, $_SESSION)) {
                 $_SESSION[self::UA_CSRF] = bin2hex(random_bytes(32));
             }
-            if (array_key_exists(self::HTTP_X_CSRF_TOKEN, $_SERVER) && $_SERVER[self::HTTP_X_CSRF_TOKEN] === 'fetch') {
-                $this->setHeader(self::UA_CSRF, $_SESSION[self::UA_CSRF]);
+            if (Utils::getServerVariable(self::HTTP_X_CSRF_TOKEN) === 'fetch') {
+                $this->setHeader(self::UA_CSRF, $this->getCsrfToken());
             }
             if (!array_key_exists(self::UA_REFRESH, $_SESSION)) {
                 $_SESSION[self::UA_REFRESH] = 0;
             }
 
-            if ($this->isLoggedIn() && $_SESSION[self::UA_REFRESH] <= $this->now - $this->refreshTime) {
+            if ($this->isLoggedIn() && $_SESSION[self::UA_REFRESH] <= time() - $this->refreshTime) {
                 $this->refresh();
             }
         }
@@ -128,7 +127,7 @@ class SessionAuth
     private function refresh(): void
     {
         $user = $this->readUser();
-        if ($user !== null && !hash_equals($user->getPasswordFingerprint(), (string) ($_SESSION[self::UA_FINGERPRINT] ?? ''))) {
+        if ($user !== null && !hash_equals($user->getPasswordFingerprint(), self::sessionValue(self::UA_FINGERPRINT))) {
             $user = null;
         }
         $this->setSessionInfo($user);
@@ -136,7 +135,7 @@ class SessionAuth
 
     private function readUser(): ?User
     {
-        $id = $_SESSION[self::UA_USERID];
+        $id = self::sessionValue(self::UA_USERID);
         if ($id === '' || !$this->userProvider->exists('id', $id)) {
             return null;
         }
@@ -152,9 +151,9 @@ class SessionAuth
         if ($this->loggedInUser === null) {
             return;
         }
-        $previous = $_SESSION[self::UA_FINGERPRINT];
+        $previous = self::sessionValue(self::UA_FINGERPRINT);
         $this->setSessionInfo($this->readUser());
-        if (($_SESSION[self::UA_FINGERPRINT] ?? '') !== $previous) {
+        if (self::sessionValue(self::UA_FINGERPRINT) !== $previous) {
             $this->replaceSessionId();
         }
     }
@@ -206,7 +205,7 @@ class SessionAuth
             $_SESSION[self::UA_EMAIL] = '';
             unset($_SESSION[self::UA_AUTHENTICATED], $_SESSION[self::UA_FINGERPRINT]);
         }
-        $_SESSION[self::UA_REFRESH] = $this->now;
+        $_SESSION[self::UA_REFRESH] = time();
         $this->loggedInUser = $user;
     }
 
@@ -327,7 +326,7 @@ class SessionAuth
         return is_array($authenticated)
             && $user->getId() !== ''
             && ($authenticated['userId'] ?? null) === $user->getId()
-            && (int) ($authenticated['time'] ?? 0) >= time() - $maxAge;
+            && ($authenticated['time'] ?? 0) >= time() - $maxAge;
     }
 
     private function markAuthenticated(User $user): void
@@ -340,7 +339,7 @@ class SessionAuth
     // SCIM API in the X-CSRF-Token header.
     public function getCsrfToken(): string
     {
-        return $_SESSION[self::UA_CSRF] ?? '';
+        return self::sessionValue(self::UA_CSRF);
     }
 
     // For the host's own routes that act on the session.
@@ -363,6 +362,7 @@ class SessionAuth
         }
     }
 
+    /** @return array<string, mixed> */
     public function getLoginInfo(): array
     {
         return [
@@ -385,6 +385,13 @@ class SessionAuth
         if ($this->isLoggedIn()) {
             $this->changeUser(null);
         }
+    }
+
+    // A string kept in the session, '' when it is missing.
+    private static function sessionValue(string $key): string
+    {
+        $value = $_SESSION[$key] ?? '';
+        return is_string($value) ? $value : '';
     }
 
     private function setHeader(string $key, string $value): void

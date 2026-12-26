@@ -28,16 +28,19 @@ class Sanitizer
     {
         $value = trim($value);
         $value = strtolower($value);
-        $value = preg_replace('/\s+/', '-', $value);
-        $value = preg_replace('/[^a-z0-9_\-]+/', '', $value);
-        return $value;
+        return (string) preg_replace(['/\s+/', '/[^a-z0-9_\-]+/'], ['-', ''], $value);
     }
 
+    /**
+     * @param array<string> $value
+     * @return array<string>
+     */
     public static function sanitizeArray(array $value): array
     {
-        return array_map('\\VoltCMS\\UserAccess\\Sanitizer::sanitizeString', $value);
+        return array_map(self::sanitizeString(...), $value);
     }
 
+    /** @return array<string> */
     public static function sanitizeStringToArray(string $value): array
     {
         return self::sanitizeArray(explode(',', $value));

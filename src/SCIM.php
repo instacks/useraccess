@@ -83,6 +83,7 @@ class SCIM
     // the provisioning service (admin), which is how IdPs such as Okta and
     // Entra/Azure AD provision over SCIM. Tokens are held only as hashes. This
     // is opt-in and additive: session and HTTP Basic auth keep working.
+    /** @param array<string> $tokens */
     public function setBearerTokens(array $tokens): void
     {
         $this->bearerAuth->setTokens($tokens);
@@ -141,8 +142,8 @@ class SCIM
             // A browser attaches the session cookie by itself, also to a request
             // another site makes, so a change needs the token only our own page
             // knows. Basic and Bearer credentials are put there by the client.
-            if ($method === 'session' && !in_array($_SERVER['REQUEST_METHOD'] ?? '', ['GET', 'HEAD', 'OPTIONS'], true)
-                && !$this->sessionAuth->isValidCsrfToken($_SERVER[SessionAuth::HTTP_X_CSRF_TOKEN] ?? null)) {
+            if ($method === 'session' && !in_array(Utils::getServerVariable('REQUEST_METHOD'), ['GET', 'HEAD', 'OPTIONS'], true)
+                && !$this->sessionAuth->isValidCsrfToken(Utils::getServerVariable(SessionAuth::HTTP_X_CSRF_TOKEN))) {
                 $this->throwError(403, 'The X-CSRF-Token header is missing or does not match the session.');
             }
             $this->auditActor = $this->loggedInUser->getUserName();
@@ -171,18 +172,18 @@ class SCIM
             $this->listUsers($_GET);
         });
         $this->router->post('/scim/users', function () {
-            $this->createUser(file_get_contents('php://input'));
+            $this->createUser($this->requestBody());
         });
-        $this->router->get('/scim/users/([a-f0-9]{8}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{12})', function ($id) {
+        $this->router->get('/scim/users/([a-f0-9]{8}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{12})', function (string $id) {
             $this->getUser($id);
         });
-        $this->router->put('/scim/users/([a-f0-9]{8}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{12})', function ($id) {
-            $this->putUser(file_get_contents('php://input'), $id);
+        $this->router->put('/scim/users/([a-f0-9]{8}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{12})', function (string $id) {
+            $this->putUser($this->requestBody(), $id);
         });
-        $this->router->patch('/scim/users/([a-f0-9]{8}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{12})', function ($id) {
-            $this->patchUser(file_get_contents('php://input'), $id);
+        $this->router->patch('/scim/users/([a-f0-9]{8}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{12})', function (string $id) {
+            $this->patchUser($this->requestBody(), $id);
         });
-        $this->router->delete('/scim/users/([a-f0-9]{8}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{12})', function ($id) {
+        $this->router->delete('/scim/users/([a-f0-9]{8}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{12})', function (string $id) {
             $this->deleteUser($id);
         });
 
@@ -191,18 +192,18 @@ class SCIM
             $this->listGroups($_GET);
         });
         $this->router->post('/scim/groups', function () {
-            $this->createGroup(file_get_contents('php://input'));
+            $this->createGroup($this->requestBody());
         });
-        $this->router->get('/scim/groups/([a-f0-9]{8}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{12})', function ($id) {
+        $this->router->get('/scim/groups/([a-f0-9]{8}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{12})', function (string $id) {
             $this->getGroup($id);
         });
-        $this->router->put('/scim/groups/([a-f0-9]{8}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{12})', function ($id) {
-            $this->putGroup(file_get_contents('php://input'), $id);
+        $this->router->put('/scim/groups/([a-f0-9]{8}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{12})', function (string $id) {
+            $this->putGroup($this->requestBody(), $id);
         });
-        $this->router->patch('/scim/groups/([a-f0-9]{8}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{12})', function ($id) {
-            $this->patchGroup(file_get_contents('php://input'), $id);
+        $this->router->patch('/scim/groups/([a-f0-9]{8}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{12})', function (string $id) {
+            $this->patchGroup($this->requestBody(), $id);
         });
-        $this->router->delete('/scim/groups/([a-f0-9]{8}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{12})', function ($id) {
+        $this->router->delete('/scim/groups/([a-f0-9]{8}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{4}\-[a-f0-9]{12})', function (string $id) {
             $this->deleteGroup($id);
         });
 
@@ -217,13 +218,13 @@ class SCIM
         $this->router->get('/scim/ResourceTypes', function () {
             $this->showResourceTypes(null);
         });
-        $this->router->get('/scim/ResourceTypes/([A-Za-z]+)', function ($id) {
+        $this->router->get('/scim/ResourceTypes/([A-Za-z]+)', function (string $id) {
             $this->showResourceTypes($id);
         });
         $this->router->get('/scim/Schemas', function () {
             $this->showSchemas(null);
         });
-        $this->router->get('/scim/Schemas/(.+)', function ($id) {
+        $this->router->get('/scim/Schemas/(.+)', function (string $id) {
             $this->showSchemas($id);
         });
 
@@ -235,6 +236,11 @@ class SCIM
         // Bulk and sort remain unsupported (advertised as such in
         // ServiceProviderConfig); filtering supports a single `attribute eq
         // "value"` expression.
+    }
+
+    private function requestBody(): string
+    {
+        return (string) file_get_contents('php://input');
     }
 
     public function createUser(string $requestBody): void
@@ -257,6 +263,7 @@ class SCIM
         $this->emitRequested($this->requireUser($userID));
     }
 
+    /** @param array<mixed> $options */
     public function listUsers(array $options): void
     {
         $users = $this->findByFilter($this->userProvider, self::USER_FILTERS, $options);
@@ -336,11 +343,11 @@ class SCIM
 
     // Checks the shape of a POST or PUT body and returns what fromSCIM() may
     // see of it. An attribute sent as null counts as left out (RFC 7643 §2.5).
+    /** @return array<string, mixed> */
     private function parseUserPayload(mixed $payload): array
     {
         $payload = $this->requireObject($payload);
-        $this->requireSchema($payload, User::SCHEMA);
-        foreach ($payload['schemas'] as $schema) {
+        foreach ($this->requireSchema($payload, User::SCHEMA) as $schema) {
             if ($schema === User::SCHEMA) {
                 continue;
             }
@@ -387,13 +394,16 @@ class SCIM
         }
         foreach (self::USER_LISTS as $name) {
             $list = $payload[$name] ?? [];
-            if (!is_array($list) || !array_is_list($list) || array_filter($list, is_array(...)) !== $list) {
+            if (!is_array($list) || !array_is_list($list)) {
                 $this->throwError(400, "The '" . $name . "' field was sent incorrectly in the request.");
             }
-        }
-        foreach ($payload['emails'] ?? [] as $email) {
-            if (!is_string($email['value'] ?? null)) {
-                $this->throwError(400, "Every entry of the 'emails' field needs a 'value' that is a string.");
+            foreach ($list as $entry) {
+                if (!is_array($entry)) {
+                    $this->throwError(400, "The '" . $name . "' field was sent incorrectly in the request.");
+                }
+                if ($name === 'emails' && !is_string($entry['value'] ?? null)) {
+                    $this->throwError(400, "Every entry of the 'emails' field needs a 'value' that is a string.");
+                }
             }
         }
         // Host-defined attributes travel in the CUSTOM_SCHEMA extension object.
@@ -406,39 +416,52 @@ class SCIM
         return $payload;
     }
 
+    /** @return array<string, string> */
     private function parseName(mixed $name): array
     {
         if (!is_array($name)) {
             $this->throwError(400, "The 'name' field was sent incorrectly in the request.");
         }
-        $name = array_filter($name, fn(mixed $value): bool => $value !== null);
+        $parts = [];
         foreach ($name as $key => $value) {
+            if ($value === null) {
+                continue;
+            }
             if (!in_array($key, ['formatted', 'familyName', 'givenName', 'middleName', 'honorificPrefix', 'honorificSuffix'], true)) {
                 $this->throwError(400, "An unexpected field, '" . htmlentities((string) $key, ENT_QUOTES) . "', was found under the 'name' field in the request.");
             }
             if (!is_string($value)) {
                 $this->throwError(400, "The field '" . $key . "' contains a value that is not string.");
             }
+            $parts[$key] = $value;
         }
-        return $name;
+        return $parts;
     }
 
     // A SCIM request body is a JSON object. json_decode() returns null for
     // malformed JSON and a scalar for a body that is just a number or a string.
+    /** @return array<string, mixed> */
     private function requireObject(mixed $payload): array
     {
         if (!is_array($payload) || $payload === [] || array_is_list($payload)) {
             $this->throwError(400, 'Incorrect request was sent to the SCIM server.');
         }
+        /** @var array<string, mixed> $payload */
         return $payload;
     }
 
-    private function requireSchema(array $payload, string $required): void
+    // Returns the schemas the body declares, $required among them.
+    /**
+     * @param array<string, mixed> $payload
+     * @return list<string>
+     */
+    private function requireSchema(array $payload, string $required): array
     {
         $schemas = $payload['schemas'] ?? null;
         if (!is_array($schemas) || !in_array($required, $schemas, true) || array_filter($schemas, is_string(...)) !== $schemas) {
             $this->throwError(400, "The 'schemas' field of the request must be a list that contains '" . $required . "'.");
         }
+        return array_values(array_filter($schemas, is_string(...)));
     }
 
     public function createGroup(string $requestBody): void
@@ -460,6 +483,7 @@ class SCIM
         $this->emitRequested($this->requireGroup($groupID));
     }
 
+    /** @param array<mixed> $options */
     public function listGroups(array $options): void
     {
         $groups = $this->findByFilter($this->groupProvider, self::GROUP_FILTERS, $options);
@@ -519,6 +543,7 @@ class SCIM
         header('Content-Type: application/scim+json', true, 204);
     }
 
+    /** @return array<string, mixed> */
     private function parseGroupPayload(mixed $payload): array
     {
         $payload = $this->requireObject($payload);
@@ -665,6 +690,10 @@ class SCIM
     }
 
     // Builds a single SCIM attribute definition with sensible defaults.
+    /**
+     * @param array<string, mixed> $overrides
+     * @return array<string, mixed>
+     */
     private function attributeDef(string $name, string $type, array $overrides = []): array
     {
         return array_merge([
@@ -681,6 +710,10 @@ class SCIM
 
     // Wraps a set of resources in a SCIM ListResponse (used by discovery
     // endpoints, which are not paginated).
+    /**
+     * @param list<array<string, mixed>> $resources
+     * @return array<string, mixed>
+     */
     private function listResponse(array $resources): array
     {
         return [
@@ -694,6 +727,7 @@ class SCIM
 
     // Emits a SCIM JSON body with the RFC 7644 `application/scim+json` content
     // type.
+    /** @param array<string, mixed> $payload */
     private function emitScim(array $payload, int $status = 200): void
     {
         $body = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
@@ -717,7 +751,7 @@ class SCIM
     // The answer to a GET: just a 304 when the client has this version already.
     private function emitRequested(User|Group $entity): void
     {
-        $known = $_SERVER['HTTP_IF_NONE_MATCH'] ?? '';
+        $known = Utils::getServerVariable('HTTP_IF_NONE_MATCH');
         if ($known !== '' && self::matchesVersion($known, $entity)) {
             header('ETag: ' . $entity->getVersion(), true, 304);
             return;
@@ -729,7 +763,7 @@ class SCIM
     // to run under the lock that also covers the write.
     private function assertUnchanged(User|Group $entity): void
     {
-        $expected = $_SERVER['HTTP_IF_MATCH'] ?? '';
+        $expected = Utils::getServerVariable('HTTP_IF_MATCH');
         if ($expected !== '' && !self::matchesVersion($expected, $entity)) {
             $this->throwError(412, 'The resource has changed since it was read.');
         }
@@ -752,7 +786,11 @@ class SCIM
     // Runs an optional `attribute eq "value"` filter against a provider, or
     // returns all entries when no filter is supplied. $filters maps the
     // attributes the client may name to the ones they are stored under.
-    /** @param array<string, string> $filters */
+    /**
+     * @param array<string, string> $filters
+     * @param array<mixed> $options
+     * @return list<User>|list<Group>
+     */
     private function findByFilter(UserProviderInterface|GroupProviderInterface $provider, array $filters, array $options): array
     {
         $filter = $options['filter'] ?? '';
@@ -785,6 +823,11 @@ class SCIM
     // full (filtered) result count before pagination. A filtered list returns at
     // most MAX_FILTER_RESULTS at a time, as ServiceProviderConfig announces; the
     // client fetches the rest with startIndex.
+    /**
+     * @param list<User>|list<Group> $entries
+     * @param array<mixed> $options
+     * @return array<string, mixed>
+     */
     private function buildListResponse(array $entries, array $options): array
     {
         $total = count($entries);
@@ -811,6 +854,7 @@ class SCIM
 
     // Validates a SCIM PatchOp body and returns its operations, each with a
     // lower-case 'op', a 'path' ('' for none) and a 'value'.
+    /** @return list<array{op: string, path: string, value: mixed}> */
     private function parsePatchPayload(mixed $payload): array
     {
         $payload = $this->requireObject($payload);
@@ -853,6 +897,7 @@ class SCIM
         if (!is_array($value) || ($value !== [] && array_is_list($value))) {
             $this->throwError(400, 'A PATCH add/replace without a path requires an object value.');
         }
+        /** @var array<string, mixed> $value */
         return array_filter($value, fn(string $name): bool => !in_array(strtolower($name), ['schemas', 'id', 'externalid', 'meta'], true), ARRAY_FILTER_USE_KEY);
     }
 
@@ -1051,6 +1096,11 @@ class SCIM
     // Runs entity and provider calls for a handler and converts the EXCEPTION_*
     // codes they throw into a refusal the client may see. A SCIMException is
     // one already and passes through.
+    /**
+     * @template T
+     * @param callable(): T $callback
+     * @return T
+     */
     private function convertExceptions(string $action, callable $callback): mixed
     {
         try {

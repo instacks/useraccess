@@ -49,7 +49,7 @@ class LoginThrottle
     // sidestepped by forging a header.
     public function key(string $identifier, ?User $user = null): string
     {
-        $ip = $_SERVER['REMOTE_ADDR'] ?? 'cli';
+        $ip = Utils::getServerVariable('REMOTE_ADDR') ?: 'cli';
         if ($user !== null && $user->getId() !== '') {
             return 'user|' . $user->getId() . '|' . $ip;
         }
@@ -125,6 +125,11 @@ class LoginThrottle
     // Reading a count and writing the next one has to be one step, or parallel
     // failures overwrite each other. This is not Lock: guessing passwords must
     // not hold up the writers of the store.
+    /**
+     * @template T
+     * @param callable(): T $callback
+     * @return T
+     */
     private function exclusively(callable $callback): mixed
     {
         $handle = @fopen($this->directory . '/.lock', 'c');

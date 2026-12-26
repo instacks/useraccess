@@ -12,8 +12,10 @@ class Group
     // Unix timestamps; 0 until the entity is stored.
     private int $_created = 0;
     private int $_modified = 0;
+    /** @var list<string> */
     private array $schemas = [self::SCHEMA];
     private string $displayName = '';
+    /** @var list<string> */
     private array $members = [];
 
     public function getId(): string
@@ -43,11 +45,13 @@ class Group
         $this->displayName = trim($displayName);
     }
 
+    /** @return list<string> */
     public function getMembers(): array
     {
         return $this->members;
     }
 
+    /** @param array<string> $members */
     public function addMembers(array $members): void
     {
         foreach ($members as $member) {
@@ -55,6 +59,7 @@ class Group
         }
     }
 
+    /** @param array<string> $members */
     public function setMembers(array $members): void
     {
         $this->members = [];
@@ -89,6 +94,7 @@ class Group
         return strtolower(trim($id));
     }
 
+    /** @return array<string, mixed> */
     public function getAttributes(): array
     {
         $attributes = [];
@@ -106,6 +112,7 @@ class Group
         return Utils::getBaseUrl() . 'scim/groups/' . $this->_id;
     }
 
+    /** @return array<string, mixed> */
     public function toSCIM(): array
     {
         $userProvider = UserProvider::getInstance();
@@ -139,30 +146,21 @@ class Group
     // Members are taken as they are: looking them up here would drop one whose
     // file is unreadable at the moment. Input from anywhere else goes through
     // the setters or fromSCIM().
+    /** @param array<string, mixed> $attributes */
     public function setAttributes(array $attributes): void
     {
-        if (array_key_exists('schemas', $attributes)) {
-            $this->schemas = $attributes['schemas'];
-        }
-        if (array_key_exists('_id', $attributes)) {
-            $this->_id = $attributes['_id'];
-        }
-        if (array_key_exists('displayName', $attributes)) {
-            $this->displayName = $attributes['displayName'];
-        }
-        if (array_key_exists('members', $attributes)) {
-            $this->members = $attributes['members'];
-        }
-        if (array_key_exists('_created', $attributes)) {
-            $this->_created = (int) $attributes['_created'];
-        }
-        if (array_key_exists('_modified', $attributes)) {
-            $this->_modified = (int) $attributes['_modified'];
-        }
+        $document = new StoredDocument($attributes);
+        $this->_id = $document->string('_id', $this->_id);
+        $this->_created = $document->integer('_created', $this->_created);
+        $this->_modified = $document->integer('_modified', $this->_modified);
+        $this->schemas = $document->strings('schemas', $this->schemas);
+        $this->displayName = $document->string('displayName', $this->displayName);
+        $this->members = $document->strings('members', $this->members);
     }
 
     // Takes over what a client sent. Only the attributes named here are read;
     // one the client leaves out keeps its value.
+    /** @param array<string, mixed> $attributes */
     public function fromSCIM(array $attributes): void
     {
         if (array_key_exists('displayName', $attributes)) {
@@ -175,6 +173,7 @@ class Group
 
     // The ids in a SCIM 'members' value: a list of {"value": id} objects or of
     // bare ids, or a single one of either.
+    /** @return list<string> */
     public static function memberIdsFromSCIM(mixed $value): array
     {
         $members = is_array($value) && array_is_list($value) ? $value : [$value];

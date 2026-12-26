@@ -114,13 +114,15 @@ class PasskeyProvider implements PasskeyProviderInterface
         });
     }
 
-    private static function restore(array $document): Passkey
+    /** @param array<string, mixed> $attributes */
+    private static function restore(array $attributes): Passkey
     {
-        if (!isset($document['credentialId'], $document['userId'])) {
+        $document = new StoredDocument($attributes);
+        if (!$document->has('credentialId') || !$document->has('userId')) {
             throw new Exception('The passkey has no credential id or no user.');
         }
         $passkey = new Passkey();
-        $passkey->setAttributes($document);
+        $passkey->setAttributes($attributes);
         return $passkey;
     }
 

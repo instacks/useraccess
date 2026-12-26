@@ -8,10 +8,7 @@ class HeaderAuth
 {
     public static function checkBasicAuthentication(UserProviderInterface $userProvider, LoginThrottle $throttle, ?AuditLog $auditLog = null): ?User
     {
-        $authorizationHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
-        if ($authorizationHeader === '') {
-            $authorizationHeader = $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
-        }
+        $authorizationHeader = Utils::getServerVariable('HTTP_AUTHORIZATION') ?: Utils::getServerVariable('REDIRECT_HTTP_AUTHORIZATION');
         if (!str_starts_with($authorizationHeader, 'Basic ')) {
             return null;
         }

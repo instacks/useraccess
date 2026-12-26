@@ -170,13 +170,15 @@ class UserProvider implements UserProviderInterface
     }
 
     // Null for a group: without a configured directory both providers share one.
-    private static function restore(array $document): ?User
+    /** @param array<string, mixed> $attributes */
+    private static function restore(array $attributes): ?User
     {
-        if (in_array(Group::SCHEMA, $document['schemas'] ?? [], true)) {
+        $document = new StoredDocument($attributes);
+        if (in_array(Group::SCHEMA, $document->strings('schemas', []), true)) {
             return null;
         }
         $user = new User();
-        $user->setAttributes($document);
+        $user->setAttributes($attributes);
         if ($user->getUserName() === '') {
             throw new Exception('The user has no user name.');
         }

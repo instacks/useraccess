@@ -224,11 +224,9 @@ class DocumentStore
     /** @return ?array{array<string, mixed>, T} */
     private function load(string $id): ?array
     {
+        /** @var ?array<string, mixed> $document */
         $document = $this->db->read($id)[0] ?? null;
-        if ($document === null) {
-            return null;
-        }
-        $entity = ($this->restore)($document);
+        $entity = $document === null ? null : ($this->restore)($document);
         if ($entity === null) {
             return null;
         }

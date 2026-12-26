@@ -51,6 +51,11 @@ class Lock
     // Runs $callback while holding the exclusive write lock and returns its
     // result. If the lock cannot be obtained the callback still runs — locking
     // is best-effort and must never prevent the application from functioning.
+    /**
+     * @template T
+     * @param callable(): T $callback
+     * @return T
+     */
     public static function exclusive(callable $callback): mixed
     {
         $handles = self::$depth === 0 ? self::acquire() : [];

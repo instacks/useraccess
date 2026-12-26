@@ -141,6 +141,7 @@ class GroupProvider implements GroupProviderInterface
     }
 
     // The ids of the members who exist and can sign in.
+    /** @return list<string> */
     private function activeMembers(Group $group): array
     {
         $userProvider = UserProvider::getInstance();
@@ -181,16 +182,18 @@ class GroupProvider implements GroupProviderInterface
     }
 
     // Null for a user: without a configured directory both providers share one.
-    private static function restore(array $document): ?Group
+    /** @param array<string, mixed> $attributes */
+    private static function restore(array $attributes): ?Group
     {
-        if (in_array(User::SCHEMA, $document['schemas'] ?? [], true)) {
+        $document = new StoredDocument($attributes);
+        if (in_array(User::SCHEMA, $document->strings('schemas', []), true)) {
             return null;
         }
-        if (!isset($document['displayName'])) {
+        if (!$document->has('displayName')) {
             throw new Exception('The group has no display name.');
         }
         $group = new Group();
-        $group->setAttributes($document);
+        $group->setAttributes($attributes);
         return $group;
     }
 

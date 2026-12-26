@@ -39,6 +39,7 @@ class User
     // Unix timestamps; 0 until the entity is stored.
     private int $_created = 0;
     private int $_modified = 0;
+    /** @var list<string> */
     private array $schemas = [self::SCHEMA];
     private string $userName = '';
     private string $displayName = '';
@@ -48,7 +49,6 @@ class User
     private bool $active = true;
     private string $passwordHash = '';
     private int $loginAttempts = 0;
-    private bool $admin = false;
     /** @var array<string, scalar|null|array<int, scalar|null>> */
     private array $customAttributes = [];
 
@@ -131,6 +131,7 @@ class User
         $this->email = $email;
     }
 
+    /** @return list<string> */
     public function getEmails(): array
     {
         return [$this->getEmail()];
@@ -239,6 +240,7 @@ class User
 
     // Replaces the whole set. Later entries win over earlier ones that differ
     // only in case, since SCIM attribute names are case-insensitive.
+    /** @param array<mixed> $customAttributes */
     public function setCustomAttributes(array $customAttributes): void
     {
         $validated = [];
@@ -320,6 +322,7 @@ class User
     // Values stay JSON-simple: a scalar, null, or a flat list of those. Nested
     // objects are rejected so the stored documents keep a predictable shape and
     // a custom value can never smuggle in a whole object graph.
+    /** @return scalar|null|array<int, scalar|null> */
     private static function validateCustomAttributeValue(mixed $value): mixed
     {
         if ($value === null || is_scalar($value)) {
@@ -346,6 +349,7 @@ class User
         return Utils::getBaseUrl() . 'scim/users/' . $this->_id;
     }
 
+    /** @return array<string, mixed> */
     public function getAttributes(): array
     {
         $attributes = [];
@@ -365,6 +369,7 @@ class User
         return $attributes;
     }
 
+    /** @return array<string, mixed> */
     public function toSCIM(): array
     {
         $result = [
@@ -402,52 +407,33 @@ class User
     // was validated when it was written, so what it holds is taken as it is:
     // tightening a rule must not make existing accounts unreadable. Input from
     // anywhere else goes through the setters or fromSCIM().
+    /** @param array<string, mixed> $attributes */
     public function setAttributes(array $attributes): void
     {
-        if (array_key_exists('_id', $attributes)) {
-            $this->_id = $attributes['_id'];
+        $document = new StoredDocument($attributes);
+        $this->_id = $document->string('_id', $this->_id);
+        $this->_created = $document->integer('_created', $this->_created);
+        $this->_modified = $document->integer('_modified', $this->_modified);
+        $this->schemas = $document->strings('schemas', $this->schemas);
+        $this->userName = $document->string('userName', $this->userName);
+        $this->displayName = $document->string('displayName', $this->displayName);
+        $this->familyName = $document->string('familyName', $this->familyName);
+        $this->givenName = $document->string('givenName', $this->givenName);
+        $this->email = $document->string('email', $this->email);
+        $this->active = $document->boolean('active', $this->active);
+        $this->passwordHash = $document->string('passwordHash', $this->passwordHash);
+        $this->loginAttempts = $document->integer('loginAttempts', $this->loginAttempts);
+        $customAttributes = [];
+        foreach ($document->values('customAttributes', $this->customAttributes) as $name => $value) {
+            $customAttributes[(string) $name] = self::validateCustomAttributeValue($value);
         }
-        if (array_key_exists('_created', $attributes)) {
-            $this->_created = (int) $attributes['_created'];
-        }
-        if (array_key_exists('_modified', $attributes)) {
-            $this->_modified = (int) $attributes['_modified'];
-        }
-        if (array_key_exists('schemas', $attributes)) {
-            $this->schemas = $attributes['schemas'];
-        }
-        if (array_key_exists('userName', $attributes)) {
-            $this->userName = $attributes['userName'];
-        }
-        if (array_key_exists('displayName', $attributes)) {
-            $this->displayName = $attributes['displayName'];
-        }
-        if (array_key_exists('familyName', $attributes)) {
-            $this->familyName = $attributes['familyName'];
-        }
-        if (array_key_exists('givenName', $attributes)) {
-            $this->givenName = $attributes['givenName'];
-        }
-        if (array_key_exists('email', $attributes)) {
-            $this->email = $attributes['email'];
-        }
-        if (array_key_exists('active', $attributes)) {
-            $this->active = $attributes['active'];
-        }
-        if (array_key_exists('passwordHash', $attributes)) {
-            $this->passwordHash = $attributes['passwordHash'];
-        }
-        if (array_key_exists('loginAttempts', $attributes)) {
-            $this->loginAttempts = $attributes['loginAttempts'];
-        }
-        if (array_key_exists('customAttributes', $attributes)) {
-            $this->customAttributes = $attributes['customAttributes'];
-        }
+        $this->customAttributes = $customAttributes;
     }
 
     // Takes over what a client sent, through the validating setters. Only the
     // attributes named here are read, so a payload never reaches the managed
     // fields above. An attribute the client leaves out keeps its value.
+    /** @param array<string, mixed> $attributes */
     public function fromSCIM(array $attributes): void
     {
         if (array_key_exists('userName', $attributes)) {

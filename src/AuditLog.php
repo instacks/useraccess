@@ -44,6 +44,7 @@ class AuditLog
 
     // Appends one audit entry as a JSON line. An ISO-8601 UTC `time` field is
     // added automatically when absent. No-op when disabled or unwritable.
+    /** @param array<string, mixed> $entry */
     public function record(array $entry): void
     {
         if ($this->file === null) {
@@ -67,7 +68,7 @@ class AuditLog
         $entry = [
             'actor' => $user === null ? 'unknown' : $user->getUserName(),
             'actorType' => $method,
-            'ip' => $_SERVER['REMOTE_ADDR'] ?? '',
+            'ip' => Utils::getServerVariable('REMOTE_ADDR'),
             'action' => $action,
             'targetType' => 'User',
             'targetId' => $user?->getId(),
