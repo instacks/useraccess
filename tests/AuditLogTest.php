@@ -84,4 +84,29 @@ class AuditLogTest extends TestCase
         $log->record(['action' => 'x']);
         $this->assertFileExists($this->dir . '/.htaccess');
     }
+
+    public function testInvalidUtf8DoesNotSuppressAnEntry(): void
+    {
+        $log = new AuditLog($this->dir);
+        $log->record(['action' => 'user.create', 'target' => "a\xffb"]);
+
+        $this->assertSame("a\u{FFFD}b", json_decode((string) file_get_contents((string) $log->getFile()), true)['target']);
+    }
+
+    // Auditing that silently does not happen is worse than none.
+    public function testAnUnusableDirectoryIsReported(): void
+    {
+        file_put_contents($this->dir, '');
+        $errorLog = (string) tempnam(sys_get_temp_dir(), 'ua');
+        $previous = (string) ini_set('error_log', $errorLog);
+        try {
+            $log = new AuditLog($this->dir . '/audit');
+            $this->assertFalse($log->isEnabled());
+            $this->assertStringContainsString($this->dir, (string) file_get_contents($errorLog));
+        } finally {
+            ini_set('error_log', $previous);
+            unlink($errorLog);
+            unlink($this->dir);
+        }
+    }
 }

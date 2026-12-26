@@ -33,6 +33,7 @@ class SessionAuth
     private int $maxLoginAttempts = 10;
     private int $refreshTime = 0;
     private ?LoginThrottle $throttle = null;
+    private ?AuditLog $auditLog = null;
 
     // $throttle counts failed sign-ins, for HTTP Basic as well. Without one the
     // counts are kept in the directory of the user store, with a lockout after
@@ -70,6 +71,12 @@ class SessionAuth
     public function getThrottle(): LoginThrottle
     {
         return $this->throttle ??= LoginThrottle::forUserProvider($this->userProvider, $this->maxLoginAttempts);
+    }
+
+    // Records every sign-in to a session, successful or not. Off unless set.
+    public function setAuditLog(AuditLog $auditLog): void
+    {
+        $this->auditLog = $auditLog;
     }
 
     private function startSession(): void
@@ -245,6 +252,7 @@ class SessionAuth
             $this->setSessionInfo(null);
             http_response_code($locked ? 429 : 401);
         }
+        $this->auditLog?->recordSignIn('session', $user, $result ? null : ($locked ? 'locked' : 'credentials'));
         return $result;
     }
 
@@ -268,10 +276,12 @@ class SessionAuth
         }
         if ($user === null) {
             $this->setSessionInfo(null);
+            $this->auditLog?->recordSignIn('passkey', null, 'credentials');
             http_response_code(401);
             return false;
         }
         $this->changeUser($user);
+        $this->auditLog?->recordSignIn('passkey', $user);
         return true;
     }
 
@@ -293,14 +303,17 @@ class SessionAuth
         }
         $throttleKey = $this->getThrottle()->key($user->getUserName(), $user);
         if ($this->getThrottle()->isLocked($throttleKey)) {
+            $this->auditLog?->recordSignIn('session', $user, 'locked', 'auth.confirm');
             http_response_code(429);
             return false;
         }
         if ($user->verifyPassword($password) && $this->getThrottle()->registerSuccess($throttleKey)) {
             $this->markAuthenticated($user);
+            $this->auditLog?->recordSignIn('session', $user, null, 'auth.confirm');
             return true;
         }
         $this->getThrottle()->registerFailure($throttleKey);
+        $this->auditLog?->recordSignIn('session', $user, 'credentials', 'auth.confirm');
         http_response_code(401);
         return false;
     }

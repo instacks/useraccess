@@ -35,6 +35,12 @@ if (!$userProvider->exists('userName', 'Administrator')){
 }
 
 $sessionAuth = SessionAuth::getInstance($userProvider, $groupProvider);
+// Records sign-ins, passkeys and admin actions (create/update/delete of users
+// and groups) in an append-only JSON-Lines audit log. Kept alongside the demo
+// data (outside the api/ web root); a deny-all .htaccess is dropped in
+// automatically.
+$auditLog = new AuditLog('../data/audit');
+$sessionAuth->setAuditLog($auditLog);
 
 // Passkeys are scoped to a domain (the relying party id) and checked against
 // the exact origins the UI is served from. The defaults fit the local demo on
@@ -314,10 +320,7 @@ if (preg_match('#^/admin/users/([a-f0-9-]{36})/passkeys/([a-f0-9-]{36})$#', $pat
 // default). The demo UI authenticates via the /auth/login endpoint above and
 // then relies on the session cookie for these calls.
 $app = new SCIM($userProvider, $groupProvider);
-// Record admin actions (create/update/delete of users and groups) to an
-// append-only JSON-Lines audit log. Kept alongside the demo data (outside the
-// api/ web root); a deny-all .htaccess is dropped in automatically.
-$app->setAuditLogDirectory('../data/audit');
+$app->setAuditLog($auditLog);
 // Optional: enable OAuth Bearer-token auth (how IdPs like Okta / Entra ID
 // provision over SCIM) by exporting USERACCESS_SCIM_BEARER_TOKEN before starting
 // the server. When set, `Authorization: Bearer <token>` is accepted alongside

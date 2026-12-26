@@ -64,9 +64,9 @@ class SCIM
     }
 
     // Enables audit logging of administrative actions (create/update/patch/
-    // delete of users and groups) to an append-only JSON-Lines file in
-    // $directory. Off by default. The directory holds usernames and actor IPs,
-    // so keep it outside the web root.
+    // delete of users and groups) and of failed HTTP Basic and Bearer sign-ins to
+    // an append-only JSON-Lines file in $directory. Off by default. The directory
+    // holds usernames and actor IPs, so keep it outside the web root.
     public function setAuditLogDirectory(string $directory): void
     {
         $this->auditLog = new AuditLog($directory);
@@ -130,7 +130,7 @@ class SCIM
         $this->loggedInUser = $this->sessionAuth->getLoggedInUser();
         $method = 'session';
         if (!$this->loggedInUser) {
-            $this->loggedInUser = HeaderAuth::checkBasicAuthentication($this->userProvider, $this->sessionAuth->getThrottle());
+            $this->loggedInUser = HeaderAuth::checkBasicAuthentication($this->userProvider, $this->sessionAuth->getThrottle(), $this->auditLog);
             $method = 'basic';
         }
         if ($this->loggedInUser) {
@@ -153,6 +153,9 @@ class SCIM
             $this->auditActor = 'bearer-token';
             $this->auditActorType = 'bearer';
         } else {
+            if (BearerAuth::extractToken() !== null) {
+                $this->auditLog->recordSignIn('bearer', null, 'credentials');
+            }
             $this->throwError(401, 'Unauthorized');
         }
     }

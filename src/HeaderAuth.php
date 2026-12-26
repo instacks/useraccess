@@ -6,7 +6,7 @@ use Exception;
 
 class HeaderAuth
 {
-    public static function checkBasicAuthentication(UserProviderInterface $userProvider, LoginThrottle $throttle): ?User
+    public static function checkBasicAuthentication(UserProviderInterface $userProvider, LoginThrottle $throttle, ?AuditLog $auditLog = null): ?User
     {
         $authorizationHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
         if ($authorizationHeader === '') {
@@ -34,13 +34,14 @@ class HeaderAuth
             // Still burn a dummy verify so a locked account is not
             // distinguishable by timing from a rejected password.
             User::verifyPasswordOfNobody($password);
+            $auditLog?->recordSignIn('basic', $user, 'locked');
             return null;
         }
         if ($user !== null) {
             // The password is checked first either way, so a deactivated account
             // takes as long to refuse as a wrong password.
-            if ($user->verifyPassword($password) && $user->isActive()) {
-                return $throttle->registerSuccess($throttleKey) ? $user : null;
+            if ($user->verifyPassword($password) && $user->isActive() && $throttle->registerSuccess($throttleKey)) {
+                return $user;
             }
         } else {
             // Perform a dummy verification to keep timing independent of
@@ -48,6 +49,7 @@ class HeaderAuth
             User::verifyPasswordOfNobody($password);
         }
         $throttle->registerFailure($throttleKey);
+        $auditLog?->recordSignIn('basic', $user, 'credentials');
         return null;
     }
 
