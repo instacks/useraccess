@@ -13,7 +13,7 @@ class User
     // not define must live in an extension namespace rather than at the top
     // level, so a SCIM client can tell core fields from deployment-specific
     // ones.
-    public const CUSTOM_SCHEMA = 'urn:ietf:params:scim:schemas:extension:voltcms:2.0:User';
+    public const CUSTOM_SCHEMA = 'urn:ietf:params:scim:schemas:extension:useraccess:3.0:User';
     // The enterprise extension of RFC 7643 §4.3. Identity providers send it with
     // every user, so it is accepted, but nothing in it is stored.
     public const ENTERPRISE_SCHEMA = 'urn:ietf:params:scim:schemas:extension:enterprise:2.0:User';

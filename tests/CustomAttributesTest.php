@@ -195,6 +195,26 @@ class CustomAttributesTest extends TestCase
         $this->assertArrayNotHasKey('customAttributes', $payload);
     }
 
+    // Clients address the attributes by this name, so a change of it breaks them.
+    public function testTheIdentifierOfTheExtension(): void
+    {
+        $this->assertSame('urn:ietf:params:scim:schemas:extension:useraccess:3.0:User', User::CUSTOM_SCHEMA);
+    }
+
+    public function testADocumentThatNamesAnotherExtensionKeepsItsAttributes(): void
+    {
+        $user = $this->makeUser();
+        $user->setCustomAttribute('department', 'Engineering');
+        $document = $user->getAttributes();
+        $document['schemas'] = [User::SCHEMA, 'urn:example:earlier:User'];
+        $restored = new User();
+        $restored->setAttributes($document);
+        $payload = $restored->toSCIM();
+
+        $this->assertSame([User::SCHEMA, User::CUSTOM_SCHEMA], $payload['schemas']);
+        $this->assertSame(['department' => 'Engineering'], $payload[User::CUSTOM_SCHEMA]);
+    }
+
     public function testToSCIMOmitsTheExtensionWhenThereAreNoCustomAttributes()
     {
         $payload = $this->makeUser()->toSCIM();

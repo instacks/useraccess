@@ -233,7 +233,7 @@ Notes:
 A host application can store its own fields on a user — a department, an employee number, a
 tenant id — without changing this library. They are persisted next to the core fields and are
 carried over SCIM in the extension schema
-`urn:ietf:params:scim:schemas:extension:voltcms:2.0:User` (`User::CUSTOM_SCHEMA`), which is
+`urn:ietf:params:scim:schemas:extension:useraccess:3.0:User` (`User::CUSTOM_SCHEMA`), which is
 how RFC 7643 §3.3 says non‑core attributes should travel. The extension is advertised by
 `/scim/ResourceTypes/User` (`schemaExtensions`) and `/scim/Schemas`.
 
@@ -271,11 +271,11 @@ curl -X POST https://host/scim/users \
   -d '{
         "schemas": [
           "urn:ietf:params:scim:schemas:core:2.0:User",
-          "urn:ietf:params:scim:schemas:extension:voltcms:2.0:User"
+          "urn:ietf:params:scim:schemas:extension:useraccess:3.0:User"
         ],
         "userName": "jdoe",
         "password": "correcthorsebattery",
-        "urn:ietf:params:scim:schemas:extension:voltcms:2.0:User": {
+        "urn:ietf:params:scim:schemas:extension:useraccess:3.0:User": {
           "department": "Engineering",
           "employeeNumber": 4711
         }
@@ -287,12 +287,12 @@ alias are accepted):
 
 | `op` | `path` | Effect |
 |------|--------|--------|
-| add / replace | `urn:…:extension:voltcms:2.0:User:department` | Set one attribute |
+| add / replace | `urn:…:extension:useraccess:3.0:User:department` | Set one attribute |
 | add / replace | `customAttributes.department` | Same, alias form |
-| add | `urn:…:extension:voltcms:2.0:User` | Merge an object into the set |
-| replace | `urn:…:extension:voltcms:2.0:User` | Replace the whole set |
-| remove | `urn:…:extension:voltcms:2.0:User:department` | Remove one attribute |
-| remove | `urn:…:extension:voltcms:2.0:User` | Remove all custom attributes |
+| add | `urn:…:extension:useraccess:3.0:User` | Merge an object into the set |
+| replace | `urn:…:extension:useraccess:3.0:User` | Replace the whole set |
+| remove | `urn:…:extension:useraccess:3.0:User:department` | Remove one attribute |
+| remove | `urn:…:extension:useraccess:3.0:User` | Remove all custom attributes |
 
 Responses only carry the extension (and list its URN in `schemas`) when the user actually has
 custom attributes. Filtering on custom attributes is not supported.

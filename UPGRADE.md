@@ -13,8 +13,9 @@ session and some answers of the SCIM API changed. Nothing below has a compatibil
    every changing SCIM request that relies on the session. Fetch it anew after signing in and out.
 3. Behind a proxy that terminates TLS, call `Utils::setTrustForwardedHeaders(true)`.
 4. Call `SessionAuth::renew()` after the signed-in user changed their own password.
-5. Everybody has to sign in once more after the update.
-6. Search your code for the names under [Removed](#removed) and [Changed signatures](#changed-signatures).
+5. SCIM clients that use custom attributes need the new [schema identifier](#scim-api).
+6. Everybody has to sign in once more after the update.
+7. Search your code for the names under [Removed](#removed) and [Changed signatures](#changed-signatures).
 
 ### Package and namespace
 
@@ -109,6 +110,9 @@ A user provider of your own has no directory for the lockout, so pass a `LoginTh
 - **Error bodies** carry `status` as a string (RFC 7644 §3.12). Wrong types and malformed bodies are a 400, a duplicate is a
   409, the last administrator a 409, the built-in group a 403. A fault that is not the client's is a 500.
 - **CSRF.** A `POST`, `PUT`, `PATCH` or `DELETE` authorized by the session needs the `X-CSRF-Token` header, otherwise 403.
+- **Custom attributes.** `User::CUSTOM_SCHEMA` is `urn:ietf:params:scim:schemas:extension:useraccess:3.0:User` instead of
+  `urn:ietf:params:scim:schemas:extension:voltcms:2.0:User`: in requests, in responses, in the paths of a `PATCH` and under
+  `/scim/Schemas`. A request with the old identifier is a 400. Stored attributes are not affected.
 - **Schemas.** Only the core schemas, `User::CUSTOM_SCHEMA` and the enterprise extension may be declared.
 - **Filters.** Only `id`, `userName`, `displayName`, `name.familyName`, `name.givenName`, `emails`, `emails.value` and
   `active` for users, `id` and `displayName` for groups. A filtered list has at most 200 entries per page.
