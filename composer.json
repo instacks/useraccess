@@ -13,7 +13,7 @@
     "type": "project",
     "require": {
         "php": ">=8.4",
-        "voltcms/filedb": "^2",
+        "instacks/filedb": "^3.0",
         "bramus/router": "^1"
     },
     "require-dev": {

@@ -4,8 +4,9 @@ namespace VoltCMS\UserAccess;
 
 // Process-wide advisory write mutex for the flat-file store.
 //
-// FileDB has no locking of its own, so concurrent requests that mutate the
-// same documents can interleave and corrupt data — the user-delete path is the
+// FileDB locks a single write to a single directory. That is not enough for a
+// change that reads first, or that spans several directories: concurrent
+// requests could still interleave and lose data — the user-delete path is the
 // worst offender (delete the user, then loop-update every group is a multi-step,
 // cross-provider sequence). Wrapping every mutation in Lock::exclusive()
 // serializes writers via flock(LOCK_EX).

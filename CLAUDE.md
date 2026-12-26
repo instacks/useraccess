@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-**VoltCMS UserAccess** — a dependency-light PHP 8 library for user/group management over a flat-file JSON store (`voltcms/filedb`),
+**VoltCMS UserAccess** — a dependency-light PHP 8 library for user/group management over a flat-file JSON store (`instacks/filedb`),
 exposed as a **SCIM 2.0** REST API (RFC 7643/7644) with session (password or passkey), HTTP-Basic and Bearer auth. Composer
 package, PSR-4 `VoltCMS\UserAccess\` → `src/`; embedded in a host app, not run standalone. `src/` holds the entities (`User`,
 `Group`, `Passkey`), their providers, `SCIM` (router + handlers, the main entry point), the auth classes (`SessionAuth`, `HeaderAuth`,
@@ -30,15 +30,15 @@ composer phpcs                      # coding standard (composer phpcbf autofixes
   `_id`/`_created`/`_modified` are FileDB metadata — the *array keys* in `get|setAttributes()` are the on-disk contract, so don't
   rename them. `setAttributes()` takes a stored document (through `StoredDocument`, which types each attribute), `fromSCIM()` a
   parsed request; neither accepts the other's shape.
-- **`DocumentStore` is the only user of FileDB.** It compares exactly (FileDB expands `*`), writes to `.staging` and renames, and
-  skips and logs a file it cannot read. `isDamaged()` tells whether one was skipped: a provider must then refuse to hand out a
-  unique name (`EXCEPTION_STORE_DAMAGED`), because that file may hold it.
+- **`DocumentStore` is the only user of FileDB.** FileDB replaces a file in one step. The store reads the files one by one, because
+  damage may show only once the entity is restored, and skips and logs a damaged one. `isDamaged()` tells whether one was skipped:
+  a provider must then refuse to hand out a unique name (`EXCEPTION_STORE_DAMAGED`), because that file may hold it.
 - **Read, change and write in one lock.** Every mutating provider method runs inside `Lock::exclusive()`, a reentrant `flock` mutex
-  over a `.lock` file in every data directory (FileDB has none); reads are unlocked. A caller that reads first takes the lock
-  around both, as `SCIM::changeUser()` does. Uniqueness and the last-administrator rule are checked inside it, in the providers.
-  Rely on reentrancy for cross-provider sequences — `UserProvider::delete` also strips the user from every group and deletes their
-  passkeys (only when `GroupProvider::hasInstance()`/`PasskeyProvider::hasInstance()`, so it never creates a store the host did not
-  configure).
+  over a `.lock` file in every data directory (FileDB's own `.filedb.lock` covers a single write only); reads are unlocked. A caller
+  that reads first takes the lock around both, as `SCIM::changeUser()` does. Uniqueness and the last-administrator rule are checked
+  inside it, in the providers. Rely on reentrancy for cross-provider sequences — `UserProvider::delete` also strips the user from
+  every group and deletes their passkeys (only when `GroupProvider::hasInstance()`/`PasskeyProvider::hasInstance()`, so it never
+  creates a store the host did not configure).
 - **Custom user attributes.** An open `customAttributes` map beside the fixed fields; names must match
   `Sanitizer::REGEX_ATTRIBUTE_NAME`, fit `ATTRIBUTE_NAME_MAX_LENGTH` and avoid `User::RESERVED_ATTRIBUTE_NAMES` (else a custom
   `passwordHash` rides into `setAttributes()`). Values are a scalar, `null` or a flat list, looked up case-insensitively, carried

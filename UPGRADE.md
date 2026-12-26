@@ -19,8 +19,8 @@ session and some answers of the SCIM API changed. Nothing below has a compatibil
 - **Duplicates.** Names and addresses have to be unique now (see [Users and groups](#users-and-groups)). Two
   users who already share a name or an address stay readable and editable, but neither of them can sign in with it.
 - **An active administrator.** The rule that one has to remain does not create one.
-- **Data directories must be writable** for the lock, the lockout counters and the staging of new files: `.lock`,
-  `.staging` and `.throttle` (in the user directory). Leave them out of backups. The old files in the temporary
+- **Data directories must be writable** for the locks, the lockout counters and new files: `.lock`,
+  `.filedb.lock` and `.throttle` (in the user directory). Leave them out of backups. The old files in the temporary
   directory of the system (`voltcms_useraccess*`) can be deleted; a lockout that is under way starts over.
 - **Passkeys** need `web-auth/webauthn-lib` 5.3.18 or later.
 

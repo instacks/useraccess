@@ -75,7 +75,7 @@ class DocumentStoreTest extends TestCase
         }
 
         $this->assertSame([self::file($user)], glob(self::DIRECTORY . '/*.json'));
-        $this->assertSame([], glob(self::DIRECTORY . '/.staging/*.json'));
+        $this->assertSame([], glob(self::DIRECTORY . '/.*.tmp'));
     }
 
     public function testAnUpdateKeepsThePermissionsOfTheFile(): void

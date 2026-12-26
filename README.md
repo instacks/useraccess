@@ -60,7 +60,7 @@ a complete, fully‑authenticated integration.
   registration and removal. Install that package only if you want passkeys.
 - **Custom user attributes** — store host‑defined fields on a user; they are exposed over SCIM
   through a schema extension.
-- **No SQL** — a flat‑file JSON store (`voltcms/filedb`) with a process‑wide write mutex.
+- **No SQL** — a flat‑file JSON store (`instacks/filedb`) with a process‑wide write mutex.
 - Small, framework‑light, easy to read and audit.
 
 ## Requirements
@@ -146,14 +146,14 @@ group. Membership in it == administrator. Seed your first admin once (see the de
 | Piece | Responsibility |
 |-------|----------------|
 | `User`, `Group` | Plain entities. Field validation lives in setters; `toSCIM()`/`fromSCIM()` convert to/from SCIM. |
-| `UserProvider`, `GroupProvider` | Singleton persistence (CRUD) over `voltcms/filedb`. Depend on the `*ProviderInterface`. |
+| `UserProvider`, `GroupProvider` | Singleton persistence (CRUD) over `instacks/filedb`. Depend on the `*ProviderInterface`. |
 | `SCIM` | The SCIM 2.0 router + request handlers — the main integration point. |
 | `SessionAuth` | Session login/logout (password or passkey), CSRF, group enforcement. |
 | `Passkey`, `PasskeyProvider` | A user's WebAuthn credentials and their FileDB store. |
 | `PasskeyAuth` | Passkey registration and sign‑in ceremonies (wraps webauthn-lib). |
 | `HeaderAuth` / `BearerAuth` | Stateless HTTP Basic / OAuth Bearer checks. |
 | `LoginThrottle` | Shared brute‑force lockout (account + IP). |
-| `DocumentStore` | What all providers share: exact lookups, atomic writes, skipping of damaged files. |
+| `DocumentStore` | What all providers share: exact lookups, skipping of damaged files. |
 | `StoredDocument` | Reads a stored document with the types an entity needs. |
 | `Lock` | Reentrant write mutex for the flat‑file store. |
 | `AuditLog` | Append‑only JSON‑Lines audit trail. |
@@ -476,7 +476,7 @@ one can lock an account for everybody.
 contains what was typed: an unknown identifier is recorded as `unknown`. The library only appends,
 so rotate the file (`logrotate`) and mind that it holds personal data.
 
-**Next to the documents** each data directory holds a `.lock` file and a `.staging` directory, and
+**Next to the documents** each data directory holds the lock files `.lock` and `.filedb.lock`, and
 the user directory the failed sign‑ins in `.throttle`. They are not part of the data and need no
 backup. A data directory and everything in it must be writable by the PHP process.
 
