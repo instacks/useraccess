@@ -48,25 +48,6 @@ class User
     /** @var array<string, scalar|null|array<int, scalar|null>> */
     private array $customAttributes = [];
 
-    // "emails": [
-    //     {
-    //       "value": "bjensen@example.com",
-    //       "type": "work",
-    //       "primary": true
-    //     }
-    //   ]
-
-    // "meta": {
-    //     "resourceType": "User",
-    //     "created": "2010-01-23T04:56:22Z",
-    //     "lastModified": "2011-05-13T04:42:34Z",
-    //     "version": "W\/\"3694e05e9dff590\"",
-    //     "location":
-    //      "https://example.com/Users/2819c223-7f76-453a-919d-413861904646"
-    //   }
-
-    //////////////////////////////////////////////////
-
     public function getId(): string
     {
         return $this->_id;

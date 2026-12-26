@@ -33,7 +33,6 @@ class SessionAuth
     private int $refreshTime = 60;
     private ?LoginThrottle $throttle = null;
 
-    // public static function getInstance(array $userProvider): SessionAuth {
     public static function getInstance($userProvider, $groupProvider, $maxLoginAttempts = 10, $refreshTime = 60): SessionAuth
     {
         if (empty($userProvider)) {

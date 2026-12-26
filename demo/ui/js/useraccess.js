@@ -485,7 +485,6 @@ document.addEventListener("DOMContentLoaded", function () {
                 .then(response => response.json())
                 .then(data => {
                     if (data) {
-                        // document.querySelector('#your-id[name="your-name"]')
                         document.getElementById("updateUserForm").querySelector("[name=\"id\"]").value = data.id;
                         document.getElementById("updateUserForm").querySelector("[name=\"userName\"]").value = data.userName;
                         document.getElementById("updateUserModal").querySelector("[name=\"name\"]").textContent = data.displayName + " (" + data.userName + ")";
@@ -495,7 +494,6 @@ document.addEventListener("DOMContentLoaded", function () {
                         document.getElementById("updateUserForm").querySelector("[name=\"active\"]").checked = data.active;
                         // Note: do not set the checkbox `value` — a checkbox submits "on" when
                         // checked; overriding value breaks the `== "on"` test in updateUser.
-                        // document.getElementById("updateUserForm").querySelector("[name=\"password\"]").value = data.password;
                     }
                 })
                 .catch(error => {
@@ -525,33 +523,18 @@ document.addEventListener("DOMContentLoaded", function () {
                                 "ID",
                                 "User Name",
                                 "Display Name",
-                                // "Family Name",
-                                // "Given Name",
                                 "Email",
                                 "Active",
                                 "Action"
-                                // "meta", 
-                                // "schemas", 
-                                // "urn", 
-                                // "userType"
                             ],
                             data: data.Resources.map((element) => {
                                 return [
                                     element.id,
                                     element.userName,
                                     element.displayName,
-                                    // element.name.familyName,
-                                    // element.name.givenName,
                                     element.emails[0].value,
                                     element.active,
                                     ""
-                                    // element.meta.location,
-                                    // element.schemas,
-                                    // element.urn,
-                                    // element.userType,
-                                    // element.locale,
-                                    // element.phoneNumbers,
-                                    // element.groups
                                 ];
                             })
                         },
@@ -739,10 +722,8 @@ document.addEventListener("DOMContentLoaded", function () {
                                 type: "boolean",
                                 render: function (data, cell, dataIndex, cellIndex) {
                                     if (data) {
-                                        // return "<button type=\"button\" class=\"btn btn-danger btn-remove-group-member\">Remove</button>";
                                         return "<div class=\"form-check form-switch\"><button type=\"button\" class=\"form-check-input checked btn-remove-group-member\"></button>";
                                     } else {
-                                        // return "<button type=\"button\" class=\"btn btn-success btn-add-group-member\">Add</button>";
                                         return "<div class=\"form-check form-switch\"><button type=\"button\" class=\"form-check-input not-checked btn-add-group-member\"></button>";
                                     }
                                 }

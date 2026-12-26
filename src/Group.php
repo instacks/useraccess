@@ -18,8 +18,6 @@ class Group
     private string $displayName = '';
     private array $members = [];
 
-    //////////////////////////////////////////////////
-
     public function getId(): string
     {
         return $this->_id;

@@ -123,11 +123,6 @@ class Utils
         return in_array(strtolower(trim($booleanString)), ['true', 'yes', 'on', '1'], true);
     }
 
-    public static function setHeader(string $key, string $value): void
-    {
-        header($key . ': ' . $value);
-    }
-
     // Unpadded base64url (RFC 4648 §5): the encoding WebAuthn uses for every
     // binary value that crosses JSON, and the form passkey ids are stored in.
     public static function base64UrlEncode(string $data): string

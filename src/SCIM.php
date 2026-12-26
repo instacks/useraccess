@@ -23,7 +23,6 @@ class SCIM
     private string $auditActor = 'anonymous';
     private string $auditActorType = 'none';
 
-    // $enforceAuthentication defaults to TRUE (secure by default): unless a
     // caller explicitly opts out, the router requires a logged-in admin
     // session or valid HTTP Basic admin credentials for every request.
     public function __construct(UserProviderInterface $userProvider, GroupProviderInterface $groupProvider, bool $enforceAuthentication = true)
@@ -39,7 +38,6 @@ class SCIM
 
     // Enables audit logging of administrative actions (create/update/patch/
     // delete of users and groups) to an append-only JSON-Lines file in
-    // $directory. Off by default. The directory holds usernames and actor IPs,
     // so keep it outside the web root.
     public function setAuditLogDirectory(string $directory): void
     {
@@ -80,8 +78,6 @@ class SCIM
         $this->enforceTransportSecurity();
 
         $this->router->set404(function () {
-            //header('HTTP/1.1 404 Not Found');
-            // ... do something special here
             $this->throwError(404, 'Not Found');
         });
 
@@ -177,7 +173,6 @@ class SCIM
 
         // Bulk and sort remain unsupported (advertised as such in
         // ServiceProviderConfig); filtering supports a single `attribute eq
-        // "value"` expression.
 
         $this->router->run();
     }
@@ -188,9 +183,6 @@ class SCIM
         $user = new User();
         $attributes = [];
         foreach ($requestBody as $key => $value) {
-            // if ($key == "schemas")
-            //     foreach ($value as $val)
-            //         $this->db->addResourceSchema($userID, $val);
             if (in_array($key, ['id', 'groups', 'meta', 'schemas'])) {
                 continue;
             }
@@ -230,7 +222,7 @@ class SCIM
         $this->emitScim($payload, 201);
     }
 
-    public function getUser(string $userID, string $isIncluded = ''): void
+    public function getUser(string $userID): void
     {
         if (!$this->userProvider->exists('id', $userID)) {
             $this->throwError(404, 'Selected user does not exist.');
@@ -240,85 +232,6 @@ class SCIM
         header('Etag: ' . $payload['meta']['version']);
         header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $payload['etagLastModified']) . ' GMT');
         unset($payload['etagLastModified']);
-
-        // $payload['schemas'] = $schemas;
-        // $payload['id'] = $userID;
-
-        // $payload['userName'] = $attributes['userName'];
-
-        // if(isset($attributes['externalId']))
-        //     $payload['externalId'] = $attributes['externalId'];
-
-        // if(isset($attributes['name']))
-        //     $payload['name'] = $attributes['name'];
-
-        // if(isset($attributes['displayName']))
-        //     $payload['displayName'] = $attributes['displayName'];
-
-        // if(isset($attributes['nickName']))
-        //     $payload['nickName'] = $attributes['nickName'];
-
-        // if(isset($attributes['profileUrl']))
-        //     $payload['profileUrl'] = $attributes['profileUrl'];
-
-        // if(isset($attributes['title']))
-        //     $payload['title'] = $attributes['title'];
-
-        // if(isset($attributes['userType']))
-        //     $payload['userType'] = $attributes['userType'];
-
-        // if(isset($attributes['preferredLanguage']))
-        //     $payload['preferredLanguage'] = $attributes['preferredLanguage'];
-
-        // if(isset($attributes['locale']))
-        //     $payload['locale'] = $attributes['locale'];
-
-        // if(isset($attributes['timezone']))
-        //     $payload['timezone'] = $attributes['timezone'];
-
-        // if(isset($attributes['active']))
-        //     $payload['active'] = $attributes['active'];
-
-        // if(isset($attributes['emails']))
-        //     $payload['emails'] = $attributes['emails'];
-
-        // if(isset($attributes['phoneNumbers']))
-        //     $payload['phoneNumbers'] = $attributes['phoneNumbers'];
-
-        // if(isset($attributes['ims']))
-        //     $payload['ims'] = $attributes['ims'];
-
-        // if(isset($attributes['photos']))
-        //     $payload['photos'] = $attributes['photos'];
-
-        // if(isset($attributes['addresses']))
-        //     $payload['addresses'] = $attributes['addresses'];
-
-        // $payload['groups'] = [];
-        // foreach($groups as $group)
-        // {
-        //     $groupAttributes = $this->db->getResourceAttributes($group);
-        //     $grp = array("value" => $group, "displayName" => $groupAttributes['displayName']);
-        //     $payload['groups'][] = $grp;
-        // }
-        // if(isset($attributes['entitlements']))
-        //     $payload['entitlements'] = $attributes['entitlements'];
-        // if(isset($attributes['roles']))
-        //     $payload['roles'] = $attributes['roles'];
-        // if(count($schemas) > 1)
-        //     foreach($schemas as $schema)
-        //     {
-        //         if($schema == "urn:ietf:params:scim:schemas:core:2.0:User")
-        //             continue;
-        //         $payload[$schema] = $attributes[$schema];
-        //     }
-        // $payload['meta'] = array(
-        //     "resourceType" => "User",
-        //     "created" => gmdate("c", $metadata['created']),
-        //     "lastModified" => gmdate("c", $metadata['lastUpdated']),
-        //     "version" => $etag,
-        //     "location" => (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http") . "://$_SERVER[HTTP_HOST]" . str_replace("index.php", "", $_SERVER['SCRIPT_NAME']) . "scim/users/" . $userID
-        // );
 
         $this->emitScim($payload);
     }
@@ -345,9 +258,6 @@ class SCIM
         }
         $attributes = [];
         foreach ($requestBody as $key => $value) {
-            // if ($key == "schemas")
-            //     foreach ($value as $val)
-            //         $this->db->addResourceSchema($userID, $val);
             if (in_array($key, ['id', 'groups', 'meta', 'schemas'])) {
                 continue;
             }
@@ -612,21 +522,6 @@ class SCIM
                 $this->throwError(400, "The '" . htmlentities($key, ENT_QUOTES) . "' field must not be present in the request.");
             }
         }
-        // if ($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User'] != "")
-        //     if ($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['employeeNumber'] != "" && !is_string($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['employeeNumber']) && !is_numeric($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['employeeNumber']))
-        //         exit($this->throwError(400, "The 'employeeNumber' field contains an invalid value in the request."));
-        //     elseif ($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['costCenter'] != "" && !is_string($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['costCenter']) && !is_numeric($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['costCenter']))
-        //         exit($this->throwError(400, "The 'costCenter' field contains an invalid value in the request."));
-        //     elseif ($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['organization'] != "" && !is_string($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['organization']) && !is_numeric($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['organization']))
-        //         exit($this->throwError(400, "The 'organization' field contains an invalid value in the request."));
-        //     elseif ($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['division'] != "" && !is_string($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['division']) && !is_numeric($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['division']))
-        //         exit($this->throwError(400, "The 'division' field contains an invalid value in the request."));
-        //     elseif ($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['department'] != "" && !is_string($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['department']) && !is_numeric($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['department']))
-        //         exit($this->throwError(400, "The 'department' field contains an invalid value in the request."));
-        //     elseif ($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['manager']['managerId'] != "" && !is_string($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['manager']['managerId']) && !is_numeric($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['manager']['managerId']))
-        //         exit($this->throwError(400, "The 'manager.managerId' field contains an invalid value in the request."));
-        //     elseif ($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['manager']['displayName'] != "" && !is_string($payload['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['manager']['displayName']))
-        //         exit($this->throwError(400, "The 'manager.displayName' field contains an invalid value in the request."));
         return $payload;
     }
 
@@ -636,15 +531,9 @@ class SCIM
         $group = new Group();
         $attributes = [];
         foreach ($requestBody as $key => $value) {
-            // if ($key == "schemas")
-            //     foreach ($value as $val)
-            //         $this->db->addResourceSchema($groupID, $val);
             if (in_array($key, ['id', 'meta', 'schemas'])) {
                 continue;
             }
-            // if ($key == "members")
-            //     foreach ($value as $member)
-            //         $this->db->addGroupMember($groupID, $member['value']);
             $attributes[$key] = $value;
         }
         try {
@@ -665,8 +554,7 @@ class SCIM
         $this->emitScim($payload, 201);
     }
 
-
-    public function getGroup(string $groupID, string $isIncluded = ''): void
+    public function getGroup(string $groupID): void
     {
         if (!$this->groupProvider->exists('id', $groupID)) {
             $this->throwError(404, 'This group does not exist.');
@@ -677,47 +565,6 @@ class SCIM
         header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $payload['etagLastModified']) . ' GMT');
         unset($payload['etagLastModified']);
         $this->emitScim($payload);
-
-        // if (!$this->db->groupExists($groupID, "2.0"))
-        //     exit($this->throwError(404, "This group does not exist."));
-        // $attributes = $this->db->getResourceAttributes($groupID);
-        // $metadata = $this->db->getMetadata($groupID);
-        // $schemas = $this->db->getResourceSchemas($groupID);
-        // $members = $this->db->getGroupMembers($groupID);
-        // $etag = md5(json_encode($attributes) . json_encode($schemas) . json_encode($metadata) . json_encode($members));
-        // if ($isIncluded == '') {
-        //     header("Etag: " . $etag);
-        //     header("Last-Modified: " . gmdate("D, d M Y H:i:s", $metadata['lastUpdated']) . " GMT");
-        // }
-        // $payload = [];
-        // $payload['schemas'] = $schemas;
-        // $payload['id'] = $groupID;
-        // $payload['displayName'] = $attributes['displayName'];
-        // $payload['members'] = [];
-        // foreach ($members as $member) {
-        //     $userAttributes = $this->db->getResourceAttributes($member);
-        //     $user = array('value' => $member, 'display' => $userAttributes['userName']);
-        //     $payload['members'][] = $user;
-        // }
-        // if (count($schemas) > 1)
-        //     foreach ($schemas as $schema) {
-        //         if ($schema == "urn:ietf:params:scim:schemas:core:2.0:Group")
-        //             continue;
-        //         $payload[$schema] = $attributes[$schema];
-        //     }
-        // $payload['meta'] = array(
-        //     "resourceType" => "Group",
-        //     "created" => gmdate("c", $metadata['created']),
-        //     "lastModified" => gmdate("c", $metadata['lastUpdated']),
-        //     "version" => $etag,
-        //     "location" => (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http") . "://$_SERVER[HTTP_HOST]" . str_replace("index.php", "", $_SERVER['SCRIPT_NAME']) . "scim/groups/" . $groupID
-        // );
-        // if ($isIncluded == '')
-        //     header("Content-Type: application/scim+json", true, 200);
-        // if ($isIncluded != '')
-        //     return preg_replace('/[\x00-\x1F\x7F]/u', '', json_encode($payload, JSON_UNESCAPED_SLASHES));
-        // else
-        //     echo preg_replace('/[\x00-\x1F\x7F]/u', '', json_encode($payload, JSON_UNESCAPED_SLASHES));
     }
 
     public function listGroups(array $options): void
@@ -769,16 +616,9 @@ class SCIM
         }
         $attributes = [];
         foreach ($requestBody as $key => $value) {
-            // if ($key == "schemas")
-            //     foreach ($value as $val)
-            //         $this->db->addResourceSchema($groupID, $val);
             if (in_array($key, ['id', 'meta', 'schemas'])) {
                 continue;
             }
-            // if ($key == "members") {
-            //     $group = $this->groupProvider->read('id', $groupID);
-            //     $group->addMembers($value);
-            // }
             $attributes[$key] = $value;
         }
         try {
