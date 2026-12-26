@@ -347,8 +347,14 @@ class SCIM
         }
         $schemas = $payload['schemas'];
         foreach ($schemas as $schema) {
-            if ($schema === 'urn:ietf:params:scim:schemas:core:2.0:User') {
+            if ($schema === User::SCHEMA) {
                 continue;
+            }
+            // Only extensions this library knows. A declared schema also names a
+            // member of the body, so accepting any string here would let a
+            // client declare its way to an arbitrary attribute.
+            if (!in_array($schema, [User::CUSTOM_SCHEMA, User::ENTERPRISE_SCHEMA], true)) {
+                $this->throwError(400, 'The request declares a schema that is not supported.');
             }
             // An empty object is a body — it is how a client clears an extension
             // (e.g. dropping every custom attribute on a PUT). Only a missing,
@@ -517,7 +523,7 @@ class SCIM
             }
         }
         foreach ($payload as $key => $value) {
-            if (!in_array($key, ['schemas', 'id', 'externalId', 'meta', 'userName', 'name', 'displayName', 'nickName', 'profileUrl', 'title', 'userType', 'preferredLanguage', 'locale', 'timezone', 'active', 'password', 'emails', 'phoneNumbers', 'ims', 'photos', 'addresses', 'groups', 'entitlements', 'roles', 'x509Certificates', User::CUSTOM_SCHEMA]) && !in_array($key, $schemas)) {
+            if (!in_array($key, ['schemas', 'id', 'externalId', 'meta', 'userName', 'name', 'displayName', 'nickName', 'profileUrl', 'title', 'userType', 'preferredLanguage', 'locale', 'timezone', 'active', 'password', 'emails', 'phoneNumbers', 'ims', 'photos', 'addresses', 'groups', 'entitlements', 'roles', 'x509Certificates', User::CUSTOM_SCHEMA, User::ENTERPRISE_SCHEMA], true)) {
                 $this->throwError(400, "The '" . htmlentities($key, ENT_QUOTES) . "' field must not be present in the request.");
             }
         }

@@ -8,6 +8,8 @@ class Group
 {
     public const RESOURCE_TYPE = 'Group';
     public const SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:Group';
+    // What fromSCIM() takes from a client; the managed fields are not in it.
+    private const SCIM_ATTRIBUTES = ['displayName', 'members'];
     private string $_id = '';
     // $_created / $_modified stay untyped: FileDB stores them as integer
     // timestamps but the entity initializes them to '', and a string type would
@@ -160,6 +162,6 @@ class Group
 
     public function fromSCIM(array $attributes): void
     {
-        $this->setAttributes($attributes);
+        $this->setAttributes(array_intersect_key($attributes, array_flip(self::SCIM_ATTRIBUTES)));
     }
 }

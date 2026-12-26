@@ -14,6 +14,9 @@ class User
     // level, so a SCIM client can tell core fields from deployment-specific
     // ones.
     public const CUSTOM_SCHEMA = 'urn:ietf:params:scim:schemas:extension:voltcms:2.0:User';
+    // The enterprise extension of RFC 7643 §4.3. Identity providers send it with
+    // every user, so it is accepted, but nothing in it is stored.
+    public const ENTERPRISE_SCHEMA = 'urn:ietf:params:scim:schemas:extension:enterprise:2.0:User';
     // Password policy. 8 is the minimum length; 72 is the byte limit of bcrypt
     // (PASSWORD_DEFAULT) — anything longer is silently truncated by the hash, so
     // it is rejected rather than accepted with a misleading tail.
@@ -28,6 +31,11 @@ class User
         'displayName', 'name', 'familyName', 'givenName', 'email', 'emails',
         'active', 'password', 'passwordHash', 'loginAttempts', 'groups',
         'customAttributes',
+    ];
+    // What fromSCIM() takes from a client. Everything else, the managed fields
+    // of getAttributes() above all, is only ever set by this library.
+    private const SCIM_ATTRIBUTES = [
+        'userName', 'displayName', 'name', 'emails', 'active', 'password', self::CUSTOM_SCHEMA,
     ];
     private string $_id = '';
     // $_created / $_modified stay untyped: FileDB stores them as integer
@@ -442,7 +450,7 @@ class User
 
     public function fromSCIM(array $attributes): void
     {
-        $this->setAttributes($attributes);
+        $this->setAttributes(array_intersect_key($attributes, array_flip(self::SCIM_ATTRIBUTES)));
     }
 
 }
