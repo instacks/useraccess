@@ -351,14 +351,13 @@ class SessionAuth
         }
     }
 
-    public function isMemberOfGroup($requiredGroup): bool
+    public function isMemberOfGroup(string $requiredGroup): bool
     {
-        $requiredGroups = Sanitizer::sanitizeString($requiredGroup);
         $loggedInUser = $this->getLoggedInUser();
-        return !empty($requiredGroups[0]) && $loggedInUser && $loggedInUser->isMemberOf($requiredGroup);
+        return trim($requiredGroup) !== '' && $loggedInUser !== null && $loggedInUser->isMemberOf($requiredGroup);
     }
 
-    public function enforceMemberOfGroup($requiredGroup): void
+    public function enforceMemberOfGroup(string $requiredGroup): void
     {
         $this->enforceLoggedIn();
         if (!$this->isMemberOfGroup($requiredGroup)) {
