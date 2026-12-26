@@ -779,30 +779,23 @@ class SCIM
 
     // Builds a SCIM ListResponse, applying 1-based `startIndex` and `count`
     // pagination from the query options. `totalResults` always reflects the
-    // full (filtered) result count before pagination.
+    // full (filtered) result count before pagination. A filtered list returns at
+    // most MAX_FILTER_RESULTS at a time, as ServiceProviderConfig announces; the
+    // client fetches the rest with startIndex.
     private function buildListResponse(array $entries, array $options): array
     {
         $total = count($entries);
         $startIndex = 1;
-        if (array_key_exists('startIndex', $options) && is_numeric($options['startIndex']) && (int) $options['startIndex'] > 0) {
-            $startIndex = (int) $options['startIndex'];
+        if (is_numeric($options['startIndex'] ?? null)) {
+            $startIndex = max(1, (int) $options['startIndex']);
         }
-        $offset = $startIndex - 1;
-        if ($offset > 0) {
-            $entries = array_slice($entries, $offset);
-        }
-        if (array_key_exists('count', $options) && is_numeric($options['count'])) {
-            $count = (int) $options['count'];
-            if ($count < 0) {
-                $count = 0;
-            }
-            $entries = array_slice($entries, 0, $count);
+        $count = is_numeric($options['count'] ?? null) ? max(0, (int) $options['count']) : null;
+        if (($options['filter'] ?? '') !== '') {
+            $count = min($count ?? self::MAX_FILTER_RESULTS, self::MAX_FILTER_RESULTS);
         }
         $resources = [];
-        foreach ($entries as $entry) {
-            $result = $entry->toSCIM();
-            unset($result['_modified']);
-            $resources[] = $result;
+        foreach (array_slice($entries, $startIndex - 1, $count) as $entry) {
+            $resources[] = $entry->toSCIM();
         }
         return [
             'schemas' => ['urn:ietf:params:scim:api:messages:2.0:ListResponse'],

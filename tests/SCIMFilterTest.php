@@ -133,4 +133,41 @@ class SCIMFilterTest extends TestCase
         $scim->listGroups(['filter' => 'members eq "x"']);
     }
 
+    // Lists $total users with the given query and returns the response.
+    private function listOf(int $total, array $options): array
+    {
+        $users = [];
+        for ($i = 1; $i <= $total; $i++) {
+            $user = $this->createStub(User::class);
+            $user->method('isActive')->willReturn(true);
+            $user->method('toSCIM')->willReturn(['id' => $i]);
+            $users[] = $user;
+        }
+        $userProvider = $this->createStub(UserProviderInterface::class);
+        $userProvider->method('readAll')->willReturn($users);
+        ob_start();
+        (new SCIM($userProvider, $this->createStub(GroupProviderInterface::class), false))->listUsers($options);
+        return json_decode((string) ob_get_clean(), true);
+    }
+
+    public function testAFilteredListKeepsToTheAnnouncedMaximum(): void
+    {
+        $body = $this->listOf(SCIM::MAX_FILTER_RESULTS + 5, ['filter' => 'active eq true', 'count' => '1000']);
+        $this->assertSame(SCIM::MAX_FILTER_RESULTS + 5, $body['totalResults']);
+        $this->assertSame(SCIM::MAX_FILTER_RESULTS, $body['itemsPerPage']);
+        $body = $this->listOf(SCIM::MAX_FILTER_RESULTS + 5, ['filter' => 'active eq true', 'startIndex' => (string) (SCIM::MAX_FILTER_RESULTS + 1)]);
+
+        $this->assertSame(5, $body['itemsPerPage']);
+        $this->assertSame(SCIM::MAX_FILTER_RESULTS + 1, $body['Resources'][0]['id']);
+    }
+
+    public function testPagesAreCutFromTheWholeList(): void
+    {
+        $this->assertSame([2, 3], array_column($this->listOf(4, ['startIndex' => '2', 'count' => '2'])['Resources'], 'id'));
+        $this->assertSame([1], array_column($this->listOf(4, ['startIndex' => '-3', 'count' => '1'])['Resources'], 'id'));
+        $this->assertSame([], $this->listOf(4, ['count' => '0'])['Resources']);
+        $this->assertSame([], $this->listOf(4, ['startIndex' => '9'])['Resources']);
+        $this->assertCount(4, $this->listOf(4, ['startIndex' => ['2'], 'count' => ['1']])['Resources']);
+    }
+
 }
