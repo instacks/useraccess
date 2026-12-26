@@ -18,11 +18,17 @@ use VoltCMS\FileDB\FileDB;
 // read. Here such a file is logged and skipped, so that one damaged account
 // does not lock everybody else out. isDamaged() tells the providers about it:
 // what the file held is unknown, so they must not hand its name to anyone else.
+//
+// FileDB writes straight into the file, where a reader can find half a document
+// and a crash or a full disk leaves one. Here it writes to a staging directory,
+// and only a complete document is moved into place.
 /** @template T of object */
 class DocumentStore
 {
     private const FILE_EXTENSION = '.json';
+    private const STAGING_DIRECTORY = '/.staging';
     private FileDB $db;
+    private FileDB $staging;
     private string $directory;
     /** @var Closure(array<string, mixed>): ?T */
     private Closure $restore;
@@ -36,6 +42,7 @@ class DocumentStore
     {
         $directory = rtrim($directory, '/') ?: '/';
         $this->db = new FileDB($directory);
+        $this->staging = new FileDB($directory . self::STAGING_DIRECTORY);
         $this->directory = $directory;
         $this->restore = $restore;
         Utils::protectDirectory($directory);
@@ -111,7 +118,7 @@ class DocumentStore
      */
     public function create(array $attributes): object
     {
-        return $this->stored($this->db->create($attributes));
+        return $this->publish($this->staging->create($attributes));
     }
 
     // Returns the entity as it is stored now, with its new timestamp.
@@ -121,7 +128,19 @@ class DocumentStore
      */
     public function update(string $id, array $attributes): object
     {
-        return $this->stored($this->db->update($id, $attributes));
+        // FileDB merges the attributes into the document it finds, so it needs a
+        // copy of the current one.
+        if (!copy($this->file($id), $this->stagedFile($id)) || !chmod($this->stagedFile($id), fileperms($this->file($id)) & 0777)) {
+            throw new Exception('Cannot write to the directory ' . $this->directory . self::STAGING_DIRECTORY);
+        }
+        try {
+            $this->staging->update($id, $attributes);
+            return $this->publish($id);
+        } finally {
+            if (is_file($this->stagedFile($id))) {
+                unlink($this->stagedFile($id));
+            }
+        }
     }
 
     public function delete(string $id): void
@@ -137,15 +156,37 @@ class DocumentStore
                 $this->db->delete($id);
             } catch (Throwable) {
                 // FileDB reads a file before it deletes it.
-                unlink($this->directory . '/' . $id . self::FILE_EXTENSION);
+                unlink($this->file($id));
             }
         }
     }
 
+    // Moves a staged document into place and returns its entity. Reading it back
+    // first makes sure that it is complete, and syncing it that it is still so
+    // after a power failure.
     /** @return T */
-    private function stored(string $id): object
+    private function publish(string $id): object
     {
+        $this->staging->read($id);
+        $handle = fopen($this->stagedFile($id), 'r+');
+        if ($handle !== false) {
+            fsync($handle);
+            fclose($handle);
+        }
+        if (!rename($this->stagedFile($id), $this->file($id))) {
+            throw new Exception('Cannot write to the directory ' . $this->directory);
+        }
         return $this->load($id)[1] ?? throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
+    }
+
+    private function file(string $id): string
+    {
+        return $this->directory . '/' . $id . self::FILE_EXTENSION;
+    }
+
+    private function stagedFile(string $id): string
+    {
+        return $this->directory . self::STAGING_DIRECTORY . '/' . $id . self::FILE_EXTENSION;
     }
 
     // The names of the document files. Not glob(), which would read brackets in
@@ -201,7 +242,7 @@ class DocumentStore
     {
         if (!isset($this->reported[$id])) {
             $this->reported[$id] = true;
-            error_log('UserAccess: skipping the unreadable file ' . $this->directory . '/' . $id . self::FILE_EXTENSION . ' (' . $e->getMessage() . ')');
+            error_log('UserAccess: skipping the unreadable file ' . $this->file($id) . ' (' . $e->getMessage() . ')');
         }
     }
 
