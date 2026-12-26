@@ -2,8 +2,9 @@
 
 namespace VoltCMS\UserAccess;
 
-use Exception;
 use Bramus\Router\Router;
+use Exception;
+use Throwable;
 
 class SCIM
 {
@@ -72,38 +73,61 @@ class SCIM
         $this->hstsIncludeSubDomains = $hstsIncludeSubDomains;
     }
 
+    // Answers the current request. Every refusal arrives here as a
+    // SCIMException; anything else is a fault of ours, whose detail goes to the
+    // log and never to the client.
     public function runRouter(): void
     {
         $this->installErrorHandling();
-        $this->enforceTransportSecurity();
+        $bufferLevel = ob_get_level();
+        try {
+            $this->enforceTransportSecurity();
+            $this->authorize();
+            $this->registerRoutes();
+            $this->router->run();
+        } catch (SCIMException $e) {
+            $this->emitError($e->getStatus(), $e->getMessage(), $bufferLevel);
+        } catch (Throwable $e) {
+            error_log('SCIM uncaught exception: ' . $e);
+            $this->emitError(500, 'An internal server error occurred.', $bufferLevel);
+        }
+    }
 
+    // Requires an administrator (session or HTTP Basic) or a valid Bearer
+    // token, unless the host switched enforcement off.
+    private function authorize(): void
+    {
+        if (!$this->enforceAuthentication) {
+            return;
+        }
+        $this->loggedInUser = $this->sessionAuth->getLoggedInUser();
+        $method = 'session';
+        if (!$this->loggedInUser) {
+            $this->loggedInUser = HeaderAuth::checkBasicAuthentication($this->userProvider);
+            $method = 'basic';
+        }
+        if ($this->loggedInUser) {
+            // Session or HTTP Basic identified a user: require admin rights.
+            if (!$this->loggedInUser->isAdmin()) {
+                $this->throwError(403, 'Forbidden');
+            }
+            $this->auditActor = $this->loggedInUser->getUserName();
+            $this->auditActorType = $method;
+        } elseif ($this->bearerAuth->authenticate()) {
+            // A valid Bearer token authorizes the request as the
+            // provisioning service (admin) without a per-user lookup.
+            $this->auditActor = 'bearer-token';
+            $this->auditActorType = 'bearer';
+        } else {
+            $this->throwError(401, 'Unauthorized');
+        }
+    }
+
+    private function registerRoutes(): void
+    {
         $this->router->set404(function () {
             $this->throwError(404, 'Not Found');
         });
-
-        if ($this->enforceAuthentication) {
-            $this->loggedInUser = $this->sessionAuth->getLoggedInUser();
-            $method = 'session';
-            if (!$this->loggedInUser) {
-                $this->loggedInUser = HeaderAuth::checkBasicAuthentication($this->userProvider);
-                $method = 'basic';
-            }
-            if ($this->loggedInUser) {
-                // Session or HTTP Basic identified a user: require admin rights.
-                if (!$this->loggedInUser->isAdmin()) {
-                    $this->throwError(403, 'Forbidden');
-                }
-                $this->auditActor = $this->loggedInUser->getUserName();
-                $this->auditActorType = $method;
-            } elseif ($this->bearerAuth->authenticate()) {
-                // A valid Bearer token authorizes the request as the
-                // provisioning service (admin) without a per-user lookup.
-                $this->auditActor = 'bearer-token';
-                $this->auditActorType = 'bearer';
-            } else {
-                $this->throwError(401, 'Unauthorized');
-            }
-        }
 
         // Users
         $this->router->get('/scim/users', function () {
@@ -188,34 +212,13 @@ class SCIM
             }
             $attributes[$key] = $value;
         }
-        try {
-            // fromSCIM runs the entity setters, which validate (email format,
-            // username charset, non-empty password) and throw EXCEPTION_* codes;
-            // keep it inside the try so those become clean 4xx responses instead
-            // of an uncaught fatal.
+        // fromSCIM runs the entity setters, which validate (email format,
+        // username charset, password policy) and throw EXCEPTION_* codes, so it
+        // belongs inside the conversion as much as the provider call does.
+        $user = $this->convertExceptions('createUser', function () use ($user, $attributes): User {
             $user->fromSCIM($attributes);
-            $user = $this->userProvider->create($user);
-        } catch (Exception $e) {
-            error_log('createUser failed: ' . $e->getMessage());
-            switch ($e->getMessage()) {
-                case 'EXCEPTION_USER_ALREADY_EXIST':
-                    $this->throwError(409, 'User with username ' . $user->getUserName() . ' already exists.');
-                case 'EXCEPTION_DUPLICATE_EMAIL':
-                    $this->throwError(409, 'User with email ' . $user->getEmail() . ' already exists.');
-                case 'EXCEPTION_INVALID_EMAIL':
-                    $this->throwError(400, "The 'emails' value is not a valid email address.");
-                case 'EXCEPTION_INVALID_USER_NAME':
-                    $this->throwError(400, "The 'userName' value contains invalid characters.");
-                case 'EXCEPTION_INVALID_PASSWORD':
-                case 'EXCEPTION_INVALID_ATTRIBUTE_NAME':
-                case 'EXCEPTION_RESERVED_ATTRIBUTE_NAME':
-                case 'EXCEPTION_INVALID_ATTRIBUTE_VALUE':
-                    $this->throwError(400, $this->messageForException($e->getMessage()));
-                default:
-                    // Never surface raw internal exception codes to the client.
-                    $this->throwError(500, 'The user could not be created due to an internal error.');
-            }
-        }
+            return $this->userProvider->create($user);
+        });
         $this->writeAudit('user.create', 'User', $user->getId(), $user->getUserName());
         $payload = $user->toSCIM();
         unset($payload['_modified']);
@@ -263,13 +266,10 @@ class SCIM
             }
             $attributes[$key] = $value;
         }
-        try {
+        $user = $this->convertExceptions('putUser', function () use ($user, $attributes): User {
             $user->fromSCIM($attributes);
-            $user = $this->userProvider->update($user);
-        } catch (Exception $e) {
-            error_log('putUser failed: ' . $e->getMessage());
-            $this->throwError($this->statusForException($e->getMessage()), $this->messageForException($e->getMessage()));
-        }
+            return $this->userProvider->update($user);
+        });
         $this->writeAudit('user.update', 'User', $user->getId(), $user->getUserName());
         $payload = $user->toSCIM();
         unset($payload['_modified']);
@@ -283,7 +283,7 @@ class SCIM
         }
         $operations = $this->parsePatchPayload(json_decode($requestBody, 1));
         $user = $this->userProvider->read('id', $userID);
-        try {
+        $user = $this->convertExceptions('patchUser', function () use ($user, $userID, $operations): User {
             foreach ($operations as $operation) {
                 $op = strtolower($operation['op'] ?? '');
                 $path = array_key_exists('path', $operation) ? $operation['path'] : null;
@@ -300,11 +300,8 @@ class SCIM
                         $this->throwError(400, "Unsupported PATCH operation '" . htmlentities((string) $op, ENT_QUOTES) . "'.");
                 }
             }
-            $user = $this->userProvider->update($user);
-        } catch (Exception $e) {
-            error_log('patchUser failed: ' . $e->getMessage());
-            $this->throwError($this->statusForException($e->getMessage()), $this->messageForException($e->getMessage()));
-        }
+            return $this->userProvider->update($user);
+        });
         $this->writeAudit('user.patch', 'User', $user->getId(), $user->getUserName());
         $payload = $user->toSCIM();
         unset($payload['_modified']);
@@ -325,7 +322,9 @@ class SCIM
                 // Best effort — proceed with the delete regardless.
             }
         }
-        $this->userProvider->delete($userID);
+        $this->convertExceptions('deleteUser', function () use ($userID): void {
+            $this->userProvider->delete($userID);
+        });
         $this->writeAudit('user.delete', 'User', $userID, $userName);
         header('Content-Type: application/scim+json', true, 204);
     }
@@ -536,18 +535,10 @@ class SCIM
             }
             $attributes[$key] = $value;
         }
-        try {
-            // fromSCIM runs the entity setters, which validate and throw
-            // EXCEPTION_* codes (an empty member id, for instance); create()
-            // throws on a display name that was taken between parseGroupPayload's
-            // check and this write. Keep both inside the try so they become clean
-            // 4xx responses instead of an uncaught 500.
+        $group = $this->convertExceptions('createGroup', function () use ($group, $attributes): Group {
             $group->fromSCIM($attributes);
-            $group = $this->groupProvider->create($group);
-        } catch (Exception $e) {
-            error_log('createGroup failed: ' . $e->getMessage());
-            $this->throwError($this->statusForException($e->getMessage()), $this->messageForException($e->getMessage()));
-        }
+            return $this->groupProvider->create($group);
+        });
         $this->writeAudit('group.create', 'Group', $group->getId(), $group->getDisplayName());
         $payload = $group->toSCIM();
         unset($payload['_modified']);
@@ -581,18 +572,15 @@ class SCIM
         }
         $operations = $this->parsePatchPayload(json_decode($requestBody, 1));
         $group = $this->groupProvider->read('id', $groupID);
-        try {
+        $group = $this->convertExceptions('patchGroup', function () use ($group, $groupID, $operations): Group {
             foreach ($operations as $operation) {
                 $op = strtolower($operation['op'] ?? '');
                 $path = array_key_exists('path', $operation) ? $operation['path'] : null;
                 $value = array_key_exists('value', $operation) ? $operation['value'] : null;
                 $this->applyGroupOperation($group, $groupID, $op, $path, $value);
             }
-            $group = $this->groupProvider->update($group);
-        } catch (Exception $e) {
-            error_log('patchGroup failed: ' . $e->getMessage());
-            $this->throwError($this->statusForException($e->getMessage()), $this->messageForException($e->getMessage()));
-        }
+            return $this->groupProvider->update($group);
+        });
         $this->writeAudit('group.patch', 'Group', $group->getId(), $group->getDisplayName());
         $payload = $group->toSCIM();
         unset($payload['_modified']);
@@ -621,13 +609,10 @@ class SCIM
             }
             $attributes[$key] = $value;
         }
-        try {
+        $group = $this->convertExceptions('putGroup', function () use ($group, $attributes): Group {
             $group->fromSCIM($attributes);
-            $group = $this->groupProvider->update($group);
-        } catch (Exception $e) {
-            error_log('putGroup failed: ' . $e->getMessage());
-            $this->throwError($this->statusForException($e->getMessage()), $this->messageForException($e->getMessage()));
-        }
+            return $this->groupProvider->update($group);
+        });
         $this->writeAudit('group.update', 'Group', $group->getId(), $group->getDisplayName());
         $payload = $group->toSCIM();
         unset($payload['_modified']);
@@ -643,7 +628,9 @@ class SCIM
         if ($group->getDisplayName() === 'Administrators') {
             $this->throwError(403, 'Forbidden');
         }
-        $this->groupProvider->delete($groupID);
+        $this->convertExceptions('deleteGroup', function () use ($groupID): void {
+            $this->groupProvider->delete($groupID);
+        });
         $this->writeAudit('group.delete', 'Group', $groupID, $group->getDisplayName());
         header('Content-Type: application/scim+json', true, 204);
     }
@@ -1200,33 +1187,72 @@ class SCIM
         return (bool) $value;
     }
 
+    // Runs entity and provider calls for a handler and converts the EXCEPTION_*
+    // codes they throw into a refusal the client may see. A SCIMException is
+    // one already and passes through.
+    private function convertExceptions(string $action, callable $callback): mixed
+    {
+        try {
+            return $callback();
+        } catch (SCIMException $e) {
+            throw $e;
+        } catch (Exception $e) {
+            error_log($action . ' failed: ' . $e->getMessage());
+            $this->throwError($this->statusForException($e->getMessage()), $this->messageForException($e->getMessage()));
+        }
+    }
+
     // Maps a domain exception code (thrown by entities/providers) to an HTTP
-    // status for PATCH error responses.
+    // status. Only the codes listed here are the client's doing; anything else,
+    // an unwritable data directory for instance, is a server fault.
     private function statusForException(string $code): int
     {
         switch ($code) {
+            case 'EXCEPTION_INVALID_EMAIL':
+            case 'EXCEPTION_INVALID_USER_NAME':
+            case 'EXCEPTION_INVALID_PASSWORD':
+            case 'EXCEPTION_INVALID_ATTRIBUTE_NAME':
+            case 'EXCEPTION_RESERVED_ATTRIBUTE_NAME':
+            case 'EXCEPTION_INVALID_ATTRIBUTE_VALUE':
+            case 'EXCEPTION_EMPTY_ID':
+            case 'EXCEPTION_INVALID_PASSKEY':
+            case 'EXCEPTION_INVALID_PASSKEY_NAME':
+            case 'EXCEPTION_PASSKEY_CEREMONY_MISSING':
+            case 'EXCEPTION_PASSKEY_VERIFICATION_FAILED':
+                return 400;
+            case 'EXCEPTION_PASSKEY_REAUTHENTICATION_REQUIRED':
+                return 401;
+            case 'EXCEPTION_ENTRY_NOT_EXIST':
+                return 404;
             case 'EXCEPTION_DUPLICATE_EMAIL':
             case 'EXCEPTION_USER_ALREADY_EXIST':
             case 'EXCEPTION_GROUP_ALREADY_EXIST':
             case 'EXCEPTION_PASSKEY_ALREADY_EXIST':
                 return 409;
-            case 'EXCEPTION_PASSKEY_REAUTHENTICATION_REQUIRED':
-                return 401;
             default:
-                return 400;
+                return 500;
         }
     }
 
+    // Refuses the request. runRouter() answers with the SCIM error body.
     public function throwError(int $statusCode, string $description): never
     {
-        header('Content-Type: application/scim+json', true, $statusCode);
-        exit(json_encode(
-            [
-                'schemas' => ['urn:ietf:params:scim:api:messages:2.0:Error'],
-                'detail' => $description,
-                'status' => $statusCode
-            ]
-        ));
+        throw new SCIMException($statusCode, $description);
+    }
+
+    // Emits a SCIM error body (RFC 7644 §3.12). Output buffered since
+    // $bufferLevel, such as the router's buffer for a HEAD request or a body
+    // that was cut short, is dropped first.
+    private function emitError(int $statusCode, string $description, int $bufferLevel): void
+    {
+        while (ob_get_level() > $bufferLevel) {
+            ob_end_clean();
+        }
+        $this->emitScim([
+            'schemas' => ['urn:ietf:params:scim:api:messages:2.0:Error'],
+            'detail' => $description,
+            'status' => (string) $statusCode,
+        ], $statusCode);
     }
 
     // Refuses plaintext HTTP when HTTPS is required, and sends HSTS over HTTPS.
@@ -1311,43 +1337,22 @@ class SCIM
         }
     }
 
-    // Installs a safety net so an uncaught error never leaks a PHP stack trace
-    // to the client. Disables display_errors (errors go to the log instead),
-    // and converts any uncaught exception or fatal into a clean SCIM 500 error
-    // body. Wired from runRouter() so it only affects live request handling,
-    // not unit tests that call handler methods directly.
+    // A fatal error cannot be caught, so runRouter() would never see it: keep PHP
+    // from printing it to the client (it goes to the log) and answer with a
+    // clean SCIM 500 instead.
     private function installErrorHandling(): void
     {
         ini_set('display_errors', '0');
         ini_set('log_errors', '1');
 
-        set_exception_handler(function (\Throwable $e) {
-            error_log('SCIM uncaught exception: ' . $e);
-            $this->emitInternalError();
-        });
-
         register_shutdown_function(function () {
             $error = error_get_last();
             $fatal = [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR];
-            if ($error !== null && in_array($error['type'], $fatal, true)) {
+            if ($error !== null && in_array($error['type'], $fatal, true) && !headers_sent()) {
                 error_log('SCIM fatal error: ' . $error['message'] . ' in ' . $error['file'] . ':' . $error['line']);
-                $this->emitInternalError();
+                $this->emitError(500, 'An internal server error occurred.', ob_get_level());
             }
         });
     }
 
-    // Emits a generic SCIM 500 error, but only if nothing has been sent yet,
-    // so a fault mid-response cannot corrupt an already-started body.
-    private function emitInternalError(): void
-    {
-        if (headers_sent()) {
-            return;
-        }
-        header('Content-Type: application/scim+json', true, 500);
-        echo json_encode([
-            'schemas' => ['urn:ietf:params:scim:api:messages:2.0:Error'],
-            'detail' => 'An internal server error occurred.',
-            'status' => 500
-        ]);
-    }
 }
