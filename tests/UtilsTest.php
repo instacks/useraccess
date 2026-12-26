@@ -92,6 +92,7 @@ class UtilsTest extends TestCase
         // '+' and '/' belong to standard base64, not base64url.
         $this->assertNull(Utils::base64UrlDecode('+/8'));
         $this->assertNull(Utils::base64UrlDecode('ab cd'));
+        $this->assertNull(Utils::base64UrlDecode("-_8\n"));
         $this->assertNull(Utils::base64UrlDecode('A'));
     }
 

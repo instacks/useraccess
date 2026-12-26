@@ -155,7 +155,7 @@ class Utils
     // getting the lenient partial decode base64_decode() falls back to.
     public static function base64UrlDecode(string $data): ?string
     {
-        if (!preg_match('/^[A-Za-z0-9_-]*={0,2}$/', $data)) {
+        if (!preg_match('/^[A-Za-z0-9_-]*={0,2}\z/', $data)) {
             return null;
         }
         $decoded = base64_decode(strtr($data, '-_', '+/'), true);
