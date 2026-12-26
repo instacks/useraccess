@@ -141,4 +141,179 @@ class SCIMPayloadTest extends TestCase
         $this->assertSame(self::ID, $written->getId());
     }
 
+    private function groupProvider(?Group &$written): GroupProviderInterface
+    {
+        $stored = new Group();
+        $stored->setAttributes(['_id' => self::ID, '_created' => 1700000000, '_modified' => 1700000000, 'displayName' => 'Team']);
+        $groupProvider = $this->createStub(GroupProviderInterface::class);
+        $groupProvider->method('exists')->willReturn(true);
+        $groupProvider->method('read')->willReturn($stored);
+        $write = function (Group $group) use (&$written): Group {
+            $written = $group;
+            return $group;
+        };
+        $groupProvider->method('create')->willReturnCallback($write);
+        $groupProvider->method('update')->willReturnCallback($write);
+        return $groupProvider;
+    }
+
+    public function testABodyThatIsNotAnObjectIsRefused(): void
+    {
+        $user = null;
+        $group = null;
+        $scim = $this->scim($this->userProvider($user), $this->groupProvider($group));
+        foreach (['5', '"text"', 'true', 'null', '[]', '[1]', '', '{'] as $body) {
+            $this->assertBadRequest(fn() => $scim->createUser($body));
+            $this->assertBadRequest(fn() => $scim->putUser($body, self::ID));
+            $this->assertBadRequest(fn() => $scim->patchUser($body, self::ID));
+            $this->assertBadRequest(fn() => $scim->createGroup($body));
+            $this->assertBadRequest(fn() => $scim->putGroup($body, self::ID));
+            $this->assertBadRequest(fn() => $scim->patchGroup($body, self::ID));
+        }
+        $this->assertNull($user);
+        $this->assertNull($group);
+    }
+
+    public function testUserAttributesOfTheWrongTypeAreRefused(): void
+    {
+        $written = null;
+        $scim = $this->scim($this->userProvider($written));
+        $payloads = [
+            ['schemas' => 'urn'],
+            ['schemas' => [User::SCHEMA, 5]],
+            ['schemas' => [User::SCHEMA, ['x']]],
+            ['userName' => ['someone']],
+            ['userName' => 5],
+            ['userName' => ''],
+            ['userName' => null],
+            ['displayName' => ['x']],
+            ['displayName' => 5],
+            ['displayName' => false],
+            ['externalId' => ['x']],
+            ['password' => ['password']],
+            ['password' => 1234567890],
+            ['password' => "pass\0word"],
+            ['name' => 'Someone'],
+            ['name' => ['familyName' => ['x']]],
+            ['name' => ['familyName' => 5]],
+            ['name' => ['Someone']],
+            ['active' => 'yes'],
+            ['active' => 2],
+            ['active' => [true]],
+            ['emails' => 'a@example.com'],
+            ['emails' => 5],
+            ['emails' => ['a@example.com']],
+            ['emails' => ['value' => 'a@example.com']],
+            ['emails' => [['type' => 'work']]],
+            ['emails' => [['value' => null]]],
+            ['emails' => [['value' => ['a@example.com']]]],
+            ['phoneNumbers' => ['1']],
+            ['groups' => 'x'],
+            [User::CUSTOM_SCHEMA => 'x'],
+            [User::CUSTOM_SCHEMA => ['a', 'b']],
+            [User::CUSTOM_SCHEMA => ['a' => ['b' => 'c']]],
+        ];
+        foreach ($payloads as $payload) {
+            $this->assertBadRequest(fn() => $scim->createUser(self::user($payload)));
+            $this->assertBadRequest(fn() => $scim->putUser(self::user($payload), self::ID));
+        }
+        $this->assertNull($written);
+    }
+
+    public function testAnAttributeSentAsNullCountsAsLeftOut(): void
+    {
+        $written = null;
+        $this->expectOutputRegex('/"userName":"someone"/');
+        $this->scim($this->userProvider($written))->putUser(self::user(['displayName' => null, 'name' => null, 'emails' => null, 'active' => null, 'password' => null]), self::ID);
+
+        $this->assertTrue($written->isActive());
+        $this->assertSame(self::HASH, $written->getAttributes()['passwordHash']);
+    }
+
+    public function testGroupAttributesOfTheWrongTypeAreRefused(): void
+    {
+        $user = null;
+        $written = null;
+        $scim = $this->scim($this->userProvider($user), $this->groupProvider($written));
+        $payloads = [
+            ['displayName' => ['Team']],
+            ['displayName' => 5],
+            ['displayName' => ' '],
+            ['displayName' => null],
+            ['schemas' => Group::SCHEMA],
+            // Reading this one as "no members" would empty the group.
+            ['members' => 'x'],
+            ['members' => ['value' => self::ID]],
+            ['members' => [5]],
+            ['members' => [['display' => 'x']]],
+            ['members' => [['value' => ['x']]]],
+        ];
+        foreach ($payloads as $payload) {
+            $body = json_encode($payload + ['schemas' => [Group::SCHEMA], 'displayName' => 'Team']);
+            $this->assertBadRequest(fn() => $scim->createGroup($body));
+            $this->assertBadRequest(fn() => $scim->putGroup($body, self::ID));
+        }
+        $this->assertNull($written);
+    }
+
+    public function testPatchOperationsOfTheWrongTypeAreRefused(): void
+    {
+        $user = null;
+        $group = null;
+        $scim = $this->scim($this->userProvider($user), $this->groupProvider($group));
+        $patch = fn(array $operation): string => json_encode(['schemas' => ['urn:ietf:params:scim:api:messages:2.0:PatchOp'], 'Operations' => [$operation]]);
+        $forBoth = [
+            ['op' => 5],
+            ['op' => ['replace']],
+            ['op' => 'replace', 'path' => 5, 'value' => 'x'],
+            ['op' => 'replace', 'path' => ['displayName'], 'value' => 'x'],
+            ['op' => 'replace', 'path' => 'displayName', 'value' => ['x']],
+            ['op' => 'replace', 'path' => 'displayName', 'value' => 5],
+            ['op' => 'replace', 'path' => 'displayName'],
+            ['op' => 'replace', 'value' => 'x'],
+            ['op' => 'replace', 'value' => ['x']],
+        ];
+        $forUsers = [
+            ['op' => 'replace', 'path' => 'userName', 'value' => ['x']],
+            ['op' => 'replace', 'path' => 'userName', 'value' => null],
+            ['op' => 'replace', 'path' => 'password', 'value' => ['x']],
+            ['op' => 'replace', 'path' => 'name.familyName', 'value' => 5],
+            // Read as "not true", this would deactivate the user.
+            ['op' => 'replace', 'path' => 'active', 'value' => 'maybe'],
+            ['op' => 'replace', 'path' => 'active', 'value' => ['x']],
+            ['op' => 'replace', 'path' => 'active'],
+            ['op' => 'replace', 'path' => 'emails', 'value' => 5],
+            ['op' => 'replace', 'path' => 'emails', 'value' => [['type' => 'work']]],
+            ['op' => 'replace', 'path' => 'emails', 'value' => [['value' => 5]]],
+        ];
+        $forGroups = [
+            ['op' => 'replace', 'path' => 'members'],
+            ['op' => 'replace', 'path' => 'members', 'value' => 5],
+            ['op' => 'add', 'path' => 'members', 'value' => [5]],
+            ['op' => 'add', 'path' => 'members', 'value' => [['value' => ['x']]]],
+        ];
+        foreach ([...$forBoth, ...$forUsers] as $operation) {
+            $this->assertBadRequest(fn() => $scim->patchUser($patch($operation), self::ID));
+        }
+        foreach ([...$forBoth, ...$forGroups] as $operation) {
+            $this->assertBadRequest(fn() => $scim->patchGroup($patch($operation), self::ID));
+        }
+        $this->assertNull($user);
+        $this->assertNull($group);
+    }
+
+    public function testPatchReadsTheUsualSpellingsOfABoolean(): void
+    {
+        foreach (['False' => false, 'true' => true, '0' => false, 'on' => true] as $value => $expected) {
+            $written = null;
+            ob_start();
+            $this->scim($this->userProvider($written))->patchUser(json_encode([
+                'schemas' => ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+                'Operations' => [['op' => 'replace', 'path' => 'active', 'value' => (string) $value]],
+            ]), self::ID);
+            ob_end_clean();
+            $this->assertSame($expected, $written->isActive());
+        }
+    }
+
 }

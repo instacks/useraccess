@@ -159,12 +159,13 @@ class User
 
     // Enforces the password policy. Throws EXCEPTION_INVALID_PASSWORD when the
     // (already trimmed) password is empty, shorter than PASSWORD_MIN_LENGTH, or
-    // longer than PASSWORD_MAX_LENGTH bytes. setPasswordHash bypasses this on
+    // longer than PASSWORD_MAX_LENGTH bytes, or contains a NUL byte, which bcrypt
+    // cannot hash. setPasswordHash bypasses this on
     // purpose — it stores an already-hashed value, not a plaintext password.
     public static function validatePassword(string $password): void
     {
         $length = strlen($password);
-        if ($length < self::PASSWORD_MIN_LENGTH || $length > self::PASSWORD_MAX_LENGTH) {
+        if ($length < self::PASSWORD_MIN_LENGTH || $length > self::PASSWORD_MAX_LENGTH || str_contains($password, "\0")) {
             throw new Exception('EXCEPTION_INVALID_PASSWORD');
         }
     }
@@ -443,27 +444,27 @@ class User
     public function fromSCIM(array $attributes): void
     {
         if (array_key_exists('userName', $attributes)) {
-            $this->setUserName($attributes['userName']);
+            $this->setUserName(Sanitizer::requireString($attributes['userName']));
         }
         if (array_key_exists('displayName', $attributes)) {
-            $this->setDisplayName($attributes['displayName']);
+            $this->setDisplayName(Sanitizer::requireString($attributes['displayName']));
         }
         if (array_key_exists('name', $attributes) && is_array($attributes['name'])) {
             if (array_key_exists('familyName', $attributes['name'])) {
-                $this->setFamilyName($attributes['name']['familyName']);
+                $this->setFamilyName(Sanitizer::requireString($attributes['name']['familyName']));
             }
             if (array_key_exists('givenName', $attributes['name'])) {
-                $this->setGivenName($attributes['name']['givenName']);
+                $this->setGivenName(Sanitizer::requireString($attributes['name']['givenName']));
             }
         }
         if (array_key_exists('emails', $attributes) && is_array($attributes['emails']) && count($attributes['emails']) > 0) {
-            $this->setEmail($attributes['emails'][0]['value']);
+            $this->setEmail(self::emailFromSCIM($attributes['emails']));
         }
         if (array_key_exists('password', $attributes)) {
-            $this->setPassword($attributes['password']);
+            $this->setPassword(Sanitizer::requireString($attributes['password']));
         }
         if (array_key_exists('active', $attributes)) {
-            $this->setActive($attributes['active']);
+            $this->setActive(Sanitizer::requireBoolean($attributes['active']));
         }
         // Replaces the whole set. Omitting it leaves the stored attributes
         // untouched, so a PUT that says nothing about them does not wipe them.
@@ -473,6 +474,23 @@ class User
             }
             $this->setCustomAttributes($attributes[self::CUSTOM_SCHEMA]);
         }
+    }
+
+    // A user has one e-mail address here, while SCIM's 'emails' is a list of
+    // objects. Accepts that list, a single such object or the bare address, as
+    // clients send all three; an empty list means no address.
+    public static function emailFromSCIM(mixed $value): string
+    {
+        if ($value === []) {
+            return '';
+        }
+        if (is_array($value) && array_is_list($value)) {
+            $value = $value[0];
+        }
+        if (is_array($value)) {
+            $value = $value['value'] ?? null;
+        }
+        return Sanitizer::requireString($value);
     }
 
 }

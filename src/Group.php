@@ -8,8 +8,6 @@ class Group
 {
     public const RESOURCE_TYPE = 'Group';
     public const SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:Group';
-    // What fromSCIM() takes from a client; the managed fields are not in it.
-    private const SCIM_ATTRIBUTES = ['displayName', 'members'];
     private string $_id = '';
     // $_created / $_modified stay untyped: FileDB stores them as integer
     // timestamps but the entity initializes them to '', and a string type would
@@ -138,19 +136,7 @@ class Group
             $this->setDisplayName($attributes['displayName']);
         }
         if (array_key_exists('members', $attributes)) {
-            $members = [];
-            if (is_array($attributes['members'])) {
-                foreach ($attributes['members'] as $member) {
-                    if (is_array($member)) {
-                        if (array_key_exists('value', $member)) {
-                            $members[] = $member['value'];
-                        }
-                    } else {
-                        $members[] = $member;
-                    }
-                }
-            }
-            $this->setMembers($members);
+            $this->setMembers($attributes['members']);
         }
         if (array_key_exists('_created', $attributes)) {
             $this->_created = $attributes['_created'];
@@ -160,8 +146,26 @@ class Group
         }
     }
 
+    // Takes over what a client sent. Only the attributes named here are read;
+    // one the client leaves out keeps its value.
     public function fromSCIM(array $attributes): void
     {
-        $this->setAttributes(array_intersect_key($attributes, array_flip(self::SCIM_ATTRIBUTES)));
+        if (array_key_exists('displayName', $attributes)) {
+            $this->setDisplayName(Sanitizer::requireString($attributes['displayName']));
+        }
+        if (array_key_exists('members', $attributes)) {
+            $this->setMembers(self::memberIdsFromSCIM($attributes['members']));
+        }
     }
+
+    // The ids in a SCIM 'members' value: a list of {"value": id} objects or of
+    // bare ids, or a single one of either.
+    public static function memberIdsFromSCIM(mixed $value): array
+    {
+        $members = is_array($value) && array_is_list($value) ? $value : [$value];
+        return array_map(function (mixed $member): string {
+            return Sanitizer::requireString(is_array($member) ? ($member['value'] ?? null) : $member);
+        }, $members);
+    }
+
 }

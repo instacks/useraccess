@@ -2,6 +2,8 @@
 
 namespace VoltCMS\UserAccess;
 
+use Exception;
+
 class Sanitizer
 {
     // All of these end in \z rather than $, which would let a trailing newline
@@ -39,6 +41,34 @@ class Sanitizer
     public static function sanitizeStringToArray(string $value): array
     {
         return self::sanitizeArray(explode(',', $value));
+    }
+
+    // Client input arrives as whatever JSON type the client chose, while the
+    // setters want a definite one. These refuse the wrong type instead of
+    // letting PHP coerce it or fail with a TypeError.
+    public static function requireString(mixed $value): string
+    {
+        if (!is_string($value)) {
+            throw new Exception('EXCEPTION_INVALID_TYPE');
+        }
+        return $value;
+    }
+
+    // Booleans also come as 0 and 1 and, from some identity providers, spelled
+    // out. Anything else is refused rather than read as false, which for
+    // 'active' would lock a user out.
+    public static function requireBoolean(mixed $value): bool
+    {
+        if (is_string($value)) {
+            $value = strtolower(trim($value));
+        }
+        if (in_array($value, [true, 1, '1', 'true', 'yes', 'on'], true)) {
+            return true;
+        }
+        if (in_array($value, [false, 0, '0', 'false', 'no', 'off'], true)) {
+            return false;
+        }
+        throw new Exception('EXCEPTION_INVALID_TYPE');
     }
 
 }
