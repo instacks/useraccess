@@ -263,17 +263,11 @@ class SCIM
 
     public function putUser(string $requestBody, string $userID): void
     {
-        $requestBody = $this->parseUserPayload(json_decode($requestBody, 1), true);
+        $requestBody = $this->parseUserPayload(json_decode($requestBody, 1));
         if (!$this->userProvider->exists('id', $userID)) {
             $this->throwError(404, 'Selected user does not exist.');
         }
         $user = $this->userProvider->read('id', $userID);
-        if ($this->userProvider->exists('userName', $requestBody['userName'])) {
-            $userCheck = $this->userProvider->read('userName', $requestBody['userName']);
-            if ($userCheck->getId() !== $user->getId()) {
-                $this->throwError(400, 'The username has already been taken by another user.');
-            }
-        }
         $attributes = [];
         foreach ($requestBody as $key => $value) {
             if (in_array($key, ['id', 'groups', 'meta', 'schemas'])) {
@@ -298,7 +292,7 @@ class SCIM
         }
         $operations = $this->parsePatchPayload(json_decode($requestBody, 1));
         $user = $this->userProvider->read('id', $userID);
-        $user = $this->convertExceptions('patchUser', function () use ($user, $userID, $operations): User {
+        $user = $this->convertExceptions('patchUser', function () use ($user, $operations): User {
             foreach ($operations as $operation) {
                 $op = strtolower($operation['op'] ?? '');
                 $path = array_key_exists('path', $operation) ? $operation['path'] : null;
@@ -306,7 +300,7 @@ class SCIM
                 switch ($op) {
                     case 'add':
                     case 'replace':
-                        $this->applyUserAddReplace($user, $userID, $op, $path, $value);
+                        $this->applyUserAddReplace($user, $op, $path, $value);
                         break;
                     case 'remove':
                         $this->applyUserRemove($user, $path);
@@ -344,15 +338,10 @@ class SCIM
         header('Content-Type: application/scim+json', true, 204);
     }
 
-    private function parseUserPayload(mixed $payload, bool $userCheck = false): array
+    private function parseUserPayload(mixed $payload): array
     {
         if (!$payload) {
             $this->throwError(400, 'Incorrect request was sent to the SCIM server.');
-        }
-        if ($userCheck === false) {
-            if (array_key_exists('userName', $payload) && $this->userProvider->exists('userName', $payload['userName'])) {
-                $this->throwError(409, 'User with username ' . $payload['userName'] . ' already exists.');
-            }
         }
         if (empty($payload['schemas']) || !is_array($payload['schemas'])) {
             $this->throwError(400, 'No schema was found in the request for user creation process.');
@@ -593,12 +582,12 @@ class SCIM
         }
         $operations = $this->parsePatchPayload(json_decode($requestBody, 1));
         $group = $this->groupProvider->read('id', $groupID);
-        $group = $this->convertExceptions('patchGroup', function () use ($group, $groupID, $operations): Group {
+        $group = $this->convertExceptions('patchGroup', function () use ($group, $operations): Group {
             foreach ($operations as $operation) {
                 $op = strtolower($operation['op'] ?? '');
                 $path = array_key_exists('path', $operation) ? $operation['path'] : null;
                 $value = array_key_exists('value', $operation) ? $operation['value'] : null;
-                $this->applyGroupOperation($group, $groupID, $op, $path, $value);
+                $this->applyGroupOperation($group, $op, $path, $value);
             }
             return $this->groupProvider->update($group);
         });
@@ -610,19 +599,13 @@ class SCIM
 
     public function putGroup(string $requestBody, string $groupID): void
     {
-        $requestBody = $this->parseGroupPayload(json_decode($requestBody, 1), true);
+        $requestBody = $this->parseGroupPayload(json_decode($requestBody, 1));
         // Check existence before reading: read() throws EXCEPTION_ENTRY_NOT_EXIST
         // for an unknown id, which would surface as a 500 rather than a 404.
         if (!$this->groupProvider->exists('id', $groupID)) {
             $this->throwError(404, 'This group does not exist.');
         }
         $group = $this->groupProvider->read('id', $groupID);
-        if ($this->groupProvider->exists('displayName', $requestBody['displayName'])) {
-            $groupCheck = $this->groupProvider->read('displayName', $requestBody['displayName']);
-            if ($groupCheck->getId() !== $group->getId()) {
-                $this->throwError(400, 'The displayname has already been taken by another group.');
-            }
-        }
         $attributes = [];
         foreach ($requestBody as $key => $value) {
             if (in_array($key, ['id', 'meta', 'schemas'])) {
@@ -656,15 +639,10 @@ class SCIM
         header('Content-Type: application/scim+json', true, 204);
     }
 
-    private function parseGroupPayload(mixed $payload, bool $groupCheck = false): array
+    private function parseGroupPayload(mixed $payload): array
     {
         if (!$payload) {
             $this->throwError(400, 'Incorrect request was sent to the SCIM server.');
-        }
-        if ($groupCheck === false) {
-            if (array_key_exists('displayName', $payload) && $this->groupProvider->exists('displayName', $payload['displayName'])) {
-                $this->throwError(409, 'Group with displayname ' . $payload['displayName'] . ' already exists.');
-            }
         }
         if (empty($payload['schemas']) || !is_array($payload['schemas']) || !in_array('urn:ietf:params:scim:schemas:core:2.0:Group', $payload['schemas'])) {
             $this->throwError(400, 'Incorrect schema was provided in the request.');
@@ -941,18 +919,18 @@ class SCIM
         return $payload['Operations'];
     }
 
-    private function applyUserAddReplace(User $user, string $userID, string $op, mixed $path, mixed $value): void
+    private function applyUserAddReplace(User $user, string $op, mixed $path, mixed $value): void
     {
         if ($path === null || $path === '') {
             if (!is_array($value)) {
                 $this->throwError(400, 'A PATCH add/replace without a path requires an object value.');
             }
             foreach ($value as $attributePath => $attributeValue) {
-                $this->setUserAttribute($user, $userID, $op, $attributePath, $attributeValue);
+                $this->setUserAttribute($user, $op, $attributePath, $attributeValue);
             }
             return;
         }
-        $this->setUserAttribute($user, $userID, $op, $path, $value);
+        $this->setUserAttribute($user, $op, $path, $value);
     }
 
     private function applyUserRemove(User $user, mixed $path): void
@@ -990,7 +968,7 @@ class SCIM
         }
     }
 
-    private function setUserAttribute(User $user, string $userID, string $op, mixed $path, mixed $value): void
+    private function setUserAttribute(User $user, string $op, mixed $path, mixed $value): void
     {
         // The whole custom-attribute set. 'add' merges into what is already
         // stored, 'replace' swaps the set wholesale (RFC 7644 §3.5.2).
@@ -1014,12 +992,6 @@ class SCIM
         }
         switch ($path) {
             case 'userName':
-                if ($this->userProvider->exists('userName', $value)) {
-                    $existing = $this->userProvider->read('userName', $value);
-                    if ($existing->getId() !== $userID) {
-                        $this->throwError(400, 'The username has already been taken by another user.');
-                    }
-                }
                 $user->setUserName($value);
                 break;
             case 'displayName':
@@ -1093,7 +1065,7 @@ class SCIM
         return (string) $value;
     }
 
-    private function applyGroupOperation(Group $group, string $groupID, string $op, mixed $path, mixed $value): void
+    private function applyGroupOperation(Group $group, string $op, mixed $path, mixed $value): void
     {
         $targetsMembers = false;
         $memberFilterId = null;
@@ -1137,7 +1109,7 @@ class SCIM
 
         if ($op === 'add' || $op === 'replace') {
             if ($path === 'displayName') {
-                $this->setGroupDisplayName($group, $groupID, $value);
+                $this->setGroupDisplayName($group, $value);
                 return;
             }
             if ($path === null || $path === '') {
@@ -1146,7 +1118,7 @@ class SCIM
                 }
                 foreach ($value as $attribute => $attributeValue) {
                     if ($attribute === 'displayName') {
-                        $this->setGroupDisplayName($group, $groupID, $attributeValue);
+                        $this->setGroupDisplayName($group, $attributeValue);
                     } elseif ($attribute === 'members') {
                         $group->setMembers($this->extractMemberIds($attributeValue));
                     } else {
@@ -1185,19 +1157,13 @@ class SCIM
         return $ids;
     }
 
-    private function setGroupDisplayName(Group $group, string $groupID, mixed $value): void
+    private function setGroupDisplayName(Group $group, mixed $value): void
     {
         if (!is_string($value) || $value === '') {
             $this->throwError(400, "The 'displayName' value is invalid.");
         }
         if ($group->getDisplayName() === 'Administrators' && $value !== 'Administrators') {
             $this->throwError(403, 'The Administrators group cannot be renamed.');
-        }
-        if ($this->groupProvider->exists('displayName', $value)) {
-            $existing = $this->groupProvider->read('displayName', $value);
-            if ($existing->getId() !== $groupID) {
-                $this->throwError(400, 'The displayname has already been taken by another group.');
-            }
         }
         $group->setDisplayName($value);
     }

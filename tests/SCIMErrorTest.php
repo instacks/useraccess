@@ -1,6 +1,7 @@
 <?php
 
 use PHPUnit\Framework\TestCase;
+use VoltCMS\UserAccess\Group;
 use VoltCMS\UserAccess\GroupProviderInterface;
 use VoltCMS\UserAccess\SCIM;
 use VoltCMS\UserAccess\SCIMException;
@@ -201,6 +202,30 @@ class SCIMErrorTest extends TestCase
             $userProvider->method('create')->willThrowException(new Exception($code));
             $this->assertRefused($status, fn() => $this->scim($userProvider)->createUser($body));
         }
+    }
+
+    public function testATakenNameIsAConflictOnEveryWrite(): void
+    {
+        $userProvider = $this->createStub(UserProviderInterface::class);
+        $userProvider->method('exists')->willReturn(true);
+        $userProvider->method('read')->willReturn(new User());
+        $groupProvider = $this->createStub(GroupProviderInterface::class);
+        $groupProvider->method('exists')->willReturn(true);
+        $groupProvider->method('read')->willReturn(new Group());
+        foreach (['create', 'update'] as $method) {
+            $userProvider->method($method)->willThrowException(new Exception('EXCEPTION_USER_ALREADY_EXIST'));
+            $groupProvider->method($method)->willThrowException(new Exception('EXCEPTION_GROUP_ALREADY_EXIST'));
+        }
+        $scim = $this->scim($userProvider, $groupProvider);
+        $user = json_encode(['schemas' => [User::SCHEMA], 'userName' => 'taken']);
+        $group = json_encode(['schemas' => [Group::SCHEMA], 'displayName' => 'Taken']);
+
+        $this->assertRefused(409, fn() => $scim->createUser($user));
+        $this->assertRefused(409, fn() => $scim->putUser($user, self::ID));
+        $this->assertRefused(409, fn() => $scim->patchUser(self::patchBody([['op' => 'replace', 'path' => 'userName', 'value' => 'taken']]), self::ID));
+        $this->assertRefused(409, fn() => $scim->createGroup($group));
+        $this->assertRefused(409, fn() => $scim->putGroup($group, self::ID));
+        $this->assertRefused(409, fn() => $scim->patchGroup(self::patchBody([['op' => 'replace', 'path' => 'displayName', 'value' => 'Taken']]), self::ID));
     }
 
 }

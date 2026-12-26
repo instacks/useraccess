@@ -54,12 +54,6 @@ class SCIMTest extends TestCase
             ->method('create')
             ->willReturn($group);
 
-        $this->groupProviderMock
-            ->expects($this->once())
-            ->method('exists')
-            ->with('displayName', 'Test Group')
-            ->willReturn(false);
-
         $this->expectOutputRegex('/"displayName":"Test Group"/');
         $this->scim->createGroup(json_encode($groupData));
     }
@@ -174,15 +168,13 @@ class SCIMTest extends TestCase
             ->with('id', $groupID)
             ->willReturn($group);
 
-        // putGroup checks the target id exists (so an unknown id is a 404 rather
-        // than a 500 out of read()), then checks no *other* group already holds
-        // the new display name.
+        // An unknown id is a 404 rather than a 500 out of read(). Whether the new
+        // name is free is for the provider to decide, inside its lock.
         $this->groupProviderMock
-            ->expects($this->exactly(2))
+            ->expects($this->once())
             ->method('exists')
-            ->willReturnCallback(function (string $attribute, string $value) use ($groupID): bool {
-                return $attribute === 'id' && $value === $groupID;
-            });
+            ->with('id', $groupID)
+            ->willReturn(true);
 
         $this->groupProviderMock
             ->expects($this->once())

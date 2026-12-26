@@ -51,13 +51,8 @@ class UserProvider implements UserProviderInterface
     public function create(User $user): User
     {
         return Lock::exclusive(function () use ($user) {
-            if ($this->exists('userName', $user->getUserName())) {
-                throw new Exception('EXCEPTION_USER_ALREADY_EXIST');
-            } elseif (!empty($user->getEmail()) && !empty($this->find('email', $user->getEmail()))) {
-                throw new Exception('EXCEPTION_DUPLICATE_EMAIL');
-            } else {
-                return $this->documentToEntry($this->store->create($user->getAttributes()));
-            }
+            $this->assertUnique($user, null);
+            return $this->documentToEntry($this->store->create($user->getAttributes()));
         });
     }
 
@@ -76,19 +71,35 @@ class UserProvider implements UserProviderInterface
     public function update(User $user): User
     {
         return Lock::exclusive(function () use ($user) {
-            if ($this->exists('id', $user->getId())) {
-                if (!empty($user->getEmail())) {
-                    $items = $this->find('email', $user->getEmail());
-                    if (!empty($items) && $items[0]->getId() !== $user->getId()) {
-                        throw new Exception('EXCEPTION_DUPLICATE_EMAIL');
-                    }
-                }
-                $this->store->update($user->getId(), $user->getAttributes());
-                return $user;
-            } else {
-                throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
-            }
+            $this->assertUnique($user, $this->read('id', $user->getId()));
+            $this->store->update($user->getId(), $user->getAttributes());
+            return $user;
         });
+    }
+
+    // Refuses a user name or e-mail address another user has: with two matches
+    // a sign-in could not tell which of them is meant, and refuses both. Runs
+    // inside the lock, so the answer still holds when the write happens. Only
+    // what differs from $stored is checked, so that a clash that is already in
+    // the store does not block unrelated changes.
+    private function assertUnique(User $user, ?User $stored): void
+    {
+        if (strcasecmp($user->getUserName(), $stored?->getUserName() ?? '') !== 0 && $this->isTaken('userName', $user->getUserName(), $user->getId())) {
+            throw new Exception('EXCEPTION_USER_ALREADY_EXIST');
+        }
+        if (strcasecmp($user->getEmail(), $stored?->getEmail() ?? '') !== 0 && $this->isTaken('email', $user->getEmail(), $user->getId())) {
+            throw new Exception('EXCEPTION_DUPLICATE_EMAIL');
+        }
+    }
+
+    private function isTaken(string $attribute, string $value, string $exceptId): bool
+    {
+        foreach ($this->find($attribute, $value) as $user) {
+            if ($user->getId() !== $exceptId) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public function delete(string $id): void

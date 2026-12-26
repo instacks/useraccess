@@ -52,11 +52,8 @@ class GroupProvider implements GroupProviderInterface
     public function create(Group $group): Group
     {
         return Lock::exclusive(function () use ($group) {
-            if ($this->exists('displayName', $group->getDisplayName())) {
-                throw new Exception('EXCEPTION_GROUP_ALREADY_EXIST');
-            } else {
-                return $this->documentToEntry($this->store->create($group->getAttributes()));
-            }
+            $this->assertUnique($group, null);
+            return $this->documentToEntry($this->store->create($group->getAttributes()));
         });
     }
 
@@ -75,13 +72,23 @@ class GroupProvider implements GroupProviderInterface
     public function update(Group $group): Group
     {
         return Lock::exclusive(function () use ($group) {
-            if ($this->exists('id', $group->getId())) {
-                $this->store->update($group->getId(), $group->getAttributes());
-                return $group;
-            } else {
-                throw new Exception('EXCEPTION_ENTRY_NOT_EXIST');
-            }
+            $this->assertUnique($group, $this->read('id', $group->getId()));
+            $this->store->update($group->getId(), $group->getAttributes());
+            return $group;
         });
+    }
+
+    // Refuses a display name another group has. See UserProvider::assertUnique().
+    private function assertUnique(Group $group, ?Group $stored): void
+    {
+        if ($stored !== null && strcasecmp($group->getDisplayName(), $stored->getDisplayName()) === 0) {
+            return;
+        }
+        foreach ($this->find('displayName', $group->getDisplayName()) as $other) {
+            if ($other->getId() !== $group->getId()) {
+                throw new Exception('EXCEPTION_GROUP_ALREADY_EXIST');
+            }
+        }
     }
 
     public function delete(string $id): void
